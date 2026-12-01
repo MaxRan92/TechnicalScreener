@@ -1,0 +1,31 @@
+[theme]
+base = "dark"
+primaryColor = "#14b8a6"
+backgroundColor = "#0b1120"
+secondaryBackgroundColor = "#131c2e"
+textColor = "#e2e8f0"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+headingFont = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap, sans-serif"
+headingFontSizes = ["1.55rem", "1.2rem", "1.05rem", "0.95rem", "0.9rem", "0.85rem"]
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+baseFontSize = 14
+baseRadius = "6px"
+buttonRadius = "6px"
+borderColor = "#1f2a3d"
+showWidgetBorder = true
+dataframeBorderColor = "#1f2a3d"
+dataframeHeaderBackgroundColor = "#0f1729"
+dataframeHeaderTextColor = "#94a3b8"
+greenColor = "#22c55e"
+redColor = "#ef4444"
+orangeColor = "#f59e0b"
+blueColor = "#3b82f6"
+linkColor = "#2dd4bf"
+
+[theme.sidebar]
+backgroundColor = "#0e1626"
+secondaryBackgroundColor = "#131c2e"
+borderColor = "#1f2a3d"
+
+[client]
+toolbarMode = "minimal"
