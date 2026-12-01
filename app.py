@@ -30,6 +30,11 @@ st.set_page_config(page_title="PB Technical Screener", page_icon=str(ROOT / "ass
 # Lingua: l'app è in inglese (i testi italiani restano in scanner/i18n.py)
 # --------------------------------------------------------------------------- #
 st.session_state["lang"] = "en"
+if "quote" not in st.session_state:          # una citazione a caso per ogni apertura della pagina
+    import random
+
+    st.session_state["quote"] = random.randrange(len(ui.QUOTES))
+QUOTE = st.session_state["quote"]
 st.html(ui.css())
 
 
@@ -56,7 +61,7 @@ def access_emails(store) -> list[str]:
 
 
 def login_page(message: str = "") -> None:
-    st.html(ui.header())
+    st.html(ui.header(quote=QUOTE))
     st.html(ui.login_card(message))
     c = st.columns([1.3, 1, 1.3])[1]
     if not st.user.is_logged_in:
@@ -489,7 +494,8 @@ def rows_text(n_rows: int) -> str:
 # Testata e indicatori di sintesi
 # --------------------------------------------------------------------------- #
 hdr_right = fmt_date(prices_meta["last_date"]) if prices_meta else ""
-st.html(ui.header(hdr_right, t("hdr.scan_at", ts=fmt_ts(scan_state["meta"]["run_at"])) if scan_state else ""))
+st.html(ui.header(hdr_right, t("hdr.scan_at", ts=fmt_ts(scan_state["meta"]["run_at"])) if scan_state else "",
+                  quote=QUOTE))
 
 if st.session_state.get("_save_toast"):
     st.toast(st.session_state.pop("_save_toast"))

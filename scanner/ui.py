@@ -33,11 +33,10 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 .brand-name span {{ color: {TEAL}; }}
 .brand-info {{ font-size: .78rem; color: {MUTED}; margin-top: 5px; }}
 .brand-info b {{ color: {TEXT}; font-weight: 600; }}
-.quote {{ margin: 0; display:flex; align-items:center; gap: 18px; max-width: 640px; background: {PANEL};
+.quote {{ margin: 0; display:flex; align-items:center; gap: 18px; max-width: 620px; background: {PANEL};
   border: 1px solid {BORDER}; border-radius: 10px; padding: 12px 18px; }}
 .quote blockquote {{ margin: 0; font-size: .95rem; line-height: 1.4; font-style: italic; color: {TEXT}; }}
 .quote figcaption {{ margin-top: 6px; font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; color: {MUTED}; font-weight: 600; }}
-@media (max-width: 760px) {{ .quote img {{ display: none; }} }}
 /* login */
 .login-card {{ max-width: 460px; margin: 60px auto 18px; background: {PANEL}; border: 1px solid {BORDER}; border-radius: 10px;
   padding: 26px 28px; text-align: center; }}
@@ -108,13 +107,6 @@ LOGO_SVG = (
     "</svg>"
 )
 
-QUOTE_SVG = (
-    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="58" viewBox="0 0 132 64">'
-    '<path d="M4 18 H128" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.8"/>'
-    '<path d="M4 26 L18 20 L30 28 L44 22 L58 34 L72 30 L86 44 L100 40 L114 54 L128 58" fill="none" '
-    'stroke="#ef5350" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
-)
-
 def _img(svg: str, w: int, h: int, alt: str = "") -> str:
     """SVG come immagine (data URI): st.html non accetta SVG inline."""
     import base64
@@ -123,22 +115,68 @@ def _img(svg: str, w: int, h: int, alt: str = "") -> str:
     return f'<img src="{src}" width="{w}" height="{h}" alt="{html.escape(alt)}">'
 
 
-QUOTE_TEXT = "If I really like a fundamental thesis and the chart stinks, I won\u2019t do it."
-QUOTE_AUTHOR = "Stanley Druckenmiller, 2009"
+# Citazioni in testata: ne viene scelta una a caso a ogni apertura della pagina (vedi app.py)
+QUOTES = [
+    ("If I really like a fundamental thesis and the chart stinks, I won\u2019t do it.", "Stanley Druckenmiller"),
+    ("You don\u2019t have to make it back the way that you lost it.", "Warren Buffett"),
+    ("Losers average losers.", "Paul Tudor Jones"),
+    ("I always say you could publish rules in a newspaper and no one would follow them.", "Richard Dennis"),
+    ("If you don\u2019t bet, you can\u2019t win. If you lose all your chips, you can\u2019t bet.", "Larry Hite"),
+    ("Know what you own, and know why you own it.", "Peter Lynch"),
+    ("Patterns in investor behavior rhyme from cycle to cycle, creating profound opportunities at the extremes.",
+     "Howard Marks"),
+    ("I have always found it profitable to study my mistakes.", "Edwin Lef\u00e8vre, Reminiscences of a Stock Operator"),
+    ("It\u2019s liquidity that moves markets.", "Stanley Druckenmiller"),
+    ("Selling your winners and holding your losers is like cutting the flowers and watering the weeds.", "Peter Lynch"),
+    ("Being too far ahead of your time is indistinguishable from being wrong.",
+     "Wall Street maxim quoted by Howard Marks"),
+    ("The whole secret to winning in the stock market is to lose the least amount possible when you\u2019re not right.",
+     "William O\u2019Neil"),
+    ("After all, you only find out who is swimming naked when the tide goes out.", "Warren Buffett"),
+    ("It\u2019s not whether you\u2019re right or wrong that\u2019s important, but how much money you make when you\u2019re "
+     "right and how much you lose when you\u2019re wrong.", "Stanley Druckenmiller, on a lesson learned from George Soros"),
+    ("I just wait until there is money lying in the corner, and all I have to do is go over there and pick it up.",
+     "Jim Rogers"),
+    ("Where you want to be is always in control, never wishing, always trading, and always first and foremost "
+     "protecting your ass.", "Paul Tudor Jones"),
+    ("In the long term, there is a 100 percent correlation between the success of the company and the success of "
+     "its stock.", "Peter Lynch"),
+    ("Market action discounts everything.", "John J. Murphy"),
+    ("Trading is more about the discipline to follow a system, flexibility with price action, and ego control than "
+     "a formal financial education.", "Linda Bradford Raschke"),
+    ("I would tell that trader to think of each trade as one of the next one thousand trades he\u2019s going to make.",
+     "Tom Basso"),
+    ("Volatility is almost always a fee, not a fine.", "Morgan Housel"),
+    ("Investing is a probabilistic exercise.", "Michael Mauboussin"),
+    ("Wall Street has a few prudent principles; the trouble is that they are always forgotten when they are most "
+     "needed.", "Benjamin Graham"),
+    ("The secret to investing is to figure out the value of something \u2013 and then pay a lot less.", "Joel Greenblatt"),
+    ("Risk is not inherent in an investment; it is always relative to the price paid.", "Seth Klarman"),
+    ("Patience can produce uncommon profits.", "Philip Carret"),
+    ("The big money is not in the buying and selling, but in the waiting.", "Charlie Munger"),
+    ("Successful investment is a blend of standing your own ground and listening to the market.", "Anthony Bolton"),
+    ("The key to trading success is emotional discipline.", "Victor Sperandeo"),
+    ("Heads I win, tails I don\u2019t lose much.", "Mohnish Pabrai"),
+    ("Three steps: only invest in good companies, try not to overpay, try and do nothing.", "Terry Smith"),
+    ("The time to buy stocks is when they are on sale, and not when they are high priced because everyone wants "
+     "to own them.", "Christopher H. Browne"),
+    ("If the stock moves to new high ground, but the volume is only up 10 percent, I would be wary.", "David Ryan"),
+]
 
 
-def header(date_text: str = "", generated: str = "") -> str:
-    """Testata: logo PB Technical Screener + citazione di Druckenmiller (in originale, in inglese)."""
+def header(date_text: str = "", generated: str = "", quote: int = 0) -> str:
+    """Testata: logo PB Technical Screener + una citazione (indice in QUOTES)."""
     if date_text:
         info = f'{t("hdr.prices_at")} <b>{html.escape(date_text)}</b>' + (f"  ·  {html.escape(generated)}" if generated else "")
     else:
         info = html.escape(t("hdr.tagline"))
+    text, author = QUOTES[quote % len(QUOTES)]
     return (
         '<div class="app-header">'
         f'<div class="brand">{_img(LOGO_SVG, 58, 50)}<div><div class="brand-name">PB TECHNICAL <span>SCREENER</span></div>'
         f'<div class="brand-info">{info}</div></div></div>'
-        f'<figure class="quote">{_img(QUOTE_SVG, 120, 58, t("hdr.alt"))}<div><blockquote>\u201c{html.escape(QUOTE_TEXT)}\u201d</blockquote>'
-        f'<figcaption>\u2014 {html.escape(QUOTE_AUTHOR)}</figcaption></div></figure>'
+        f'<figure class="quote"><div><blockquote>\u201c{html.escape(text)}\u201d</blockquote>'
+        f'<figcaption>\u2014 {html.escape(author)}</figcaption></div></figure>'
         "</div>"
     )
 
