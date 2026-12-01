@@ -18,7 +18,7 @@ from scanner.scan import load_config, loosest_filters
 
 
 def user_files(userdata: Path | None) -> tuple[list[dict], list[str]]:
-    """Setup e watchlist di tutti gli utenti (cartelle users/* del branch userdata)."""
+    """Setup di tutti gli utenti e titoli che seguono: watchlist, grafici salvati, disegni (branch userdata)."""
     setups, symbols = [], []
     if not userdata or not userdata.exists():
         return setups, symbols
@@ -27,12 +27,22 @@ def user_files(userdata: Path | None) -> tuple[list[dict], list[str]]:
             setups += (yaml.safe_load(cfg.read_text(encoding="utf-8")) or {}).get("setups", [])
         except Exception:
             pass
-    for wl in userdata.glob("users/*/watchlist.json"):
+    for wl in userdata.glob("users/*/watchlist.json"):          # watchlist
         try:
             symbols += [i["symbol"] for i in json.loads(wl.read_text(encoding="utf-8"))]
         except Exception:
             pass
-    return setups, symbols
+    for idx in userdata.glob("users/*/saved_charts/index.json"):  # grafici salvati
+        try:
+            symbols += [i["symbol"] for i in json.loads(idx.read_text(encoding="utf-8"))]
+        except Exception:
+            pass
+    for d in userdata.glob("users/*/drawings/*.json"):            # titoli con disegni salvati
+        try:
+            symbols.append(json.loads(d.read_text(encoding="utf-8"))["symbol"])
+        except Exception:
+            pass
+    return setups, sorted(set(symbols))
 
 
 def main():

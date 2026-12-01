@@ -67,8 +67,10 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
 
 def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str = "W", *,
                   drawings: list[dict] | None = None, note: str = "", context: str | None = None,
-                  subtitle: str = "", height: int = 660, key: str = "chart", status: dict | None = None):
-    """Mostra il grafico. Ritorna il payload del pulsante "Salva" (o None)."""
+                  subtitle: str = "", height: int = 480, key: str = "chart", status: dict | None = None,
+                  prefs: dict | None = None):
+    """Mostra il grafico (height = altezza dell'area prezzi; i pannelli indicatori si aggiungono sotto).
+    Ritorna l'ultima azione del grafico: save_drawings, save_gallery o prefs (oppure None)."""
     cs = candles(daily, timeframe)
     if not cs:
         return None
@@ -78,7 +80,7 @@ def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str
     sub = subtitle or f"{tf_label} · {pd.Timestamp(last['timestamp'], unit='ms').date()} · chiusura {last['close']:.2f}"
     return _get_component()(
         candles=cs, overlays=ovs, symbol=symbol, timeframe=timeframe, subtitle=sub, note=note,
-        context=context, height=height, log=True, status=status,
+        context=context, height=height, log=True, status=status, prefs=prefs,
         render_key=f"{symbol}|{timeframe}|{context}|{len(cs)}",
         key=key, default=None,
     )

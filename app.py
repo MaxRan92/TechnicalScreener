@@ -12,7 +12,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from scanner import chart_widget, data, pricedb, remote, saved, ui, watchlist
+from scanner import chart_widget, data, drawings, pricedb, remote, saved, ui, watchlist
 from scanner import indicators as ind
 from scanner.scan import load_user_config, loosest_filters, public_columns, run_setup, save_user_config
 from scanner.storage import GitHubStore, LocalStore, user_folder
@@ -71,39 +71,72 @@ def compute_overlay(daily: pd.DataFrame, setup: dict):
 # --------------------------------------------------------------------------- #
 # Grafico con disegni + salvataggio
 # --------------------------------------------------------------------------- #
-def handle_save(val, setup_name: str, chart_id: str | None = None) -> None:
-    """Il componente restituisce l'ultimo click su "Salva": lo registro una sola volta
-    e rimando l'esito al grafico (che mostra "✓ Salvato" o l'errore)."""
-    if not val or val.get("action") != "save":
+def chart_prefs() -> dict:
+    """Indicatori scelti dall'utente (valgono per tutti i grafici)."""
+    if "chart_prefs" not in st.session_state:
+        st.session_state["chart_prefs"] = drawings.load_prefs(STORE)
+    return st.session_state["chart_prefs"]
+
+
+def handle_chart_event(val, setup_name: str, chart_id: str | None = None) -> None:
+    """Azioni dal grafico (ognuna registrata una sola volta, poi l'esito torna al grafico):
+    - save_drawings: disegni del titolo (in galleria: aggiorna il grafico salvato aperto);
+    - save_gallery: nuova istantanea in Grafici salvati;
+    - prefs: indicatori scelti."""
+    if not val or val.get("action") not in ("save_drawings", "save_gallery", "prefs"):
         return
     seen = st.session_state.setdefault("_saved_nonces", set())
     nonce = val.get("nonce")
     if nonce in seen:
         return
     seen.add(nonce)
+    action, sym = val["action"], val.get("symbol", "")
+    if action == "prefs":
+        try:
+            st.session_state["chart_prefs"] = drawings.save_prefs(STORE, val.get("prefs") or {})
+        except Exception as e:
+            st.toast(f"Preferenze indicatori non salvate: {e}")
+        return
     try:
-        saved.save(STORE, val, setup=setup_name, chart_id=chart_id)
-        st.session_state["_save_status"] = {"nonce": nonce, "ok": True}
-        st.session_state["_save_toast"] = f"{val.get('symbol')} salvato in «Grafici salvati»"
+        if action == "save_drawings" and chart_id:
+            saved.save(STORE, val, setup=setup_name, chart_id=chart_id)
+            msg = "Grafico salvato aggiornato"
+        elif action == "save_drawings":
+            drawings.save(STORE, sym, val.get("drawings", []), val.get("note", ""), val.get("timeframe", "W"))
+            msg = f"Disegni di {sym} salvati"
+        else:
+            saved.save(STORE, val, setup=setup_name)
+            msg = "Aggiunto a Grafici salvati"
+        st.session_state["_save_status"] = {"nonce": nonce, "ok": True, "msg": msg, "action": action}
     except Exception as e:
-        st.session_state["_save_status"] = {"nonce": nonce, "ok": False, "error": f"{type(e).__name__}: {e}"}
+        st.session_state["_save_status"] = {"nonce": nonce, "ok": False, "action": action,
+                                            "error": f"{type(e).__name__}: {e}"}
         st.session_state["_save_error"] = f"Errore nel salvataggio: {type(e).__name__}: {e}"
     st.rerun()
 
 
 def chart_with_drawings(daily: pd.DataFrame, sym: str, ov, tf: str, key: str) -> None:
-    """Grafico disegnabile. Se il titolo ha già un grafico salvato, ne ricarica i disegni."""
-    prev = saved.list_saved(STORE, sym)
-    drawings, note = None, ""
+    """Grafico disegnabile. Ricarica i disegni salvati per il titolo (o, per i grafici fatti con la
+    versione precedente, quelli dell'ultimo grafico in galleria). I prezzi sono sempre quelli aggiornati."""
+    layer = drawings.get(STORE, sym)
+    draw, note = None, ""
     # la riga di testo c'è sempre: se comparisse solo dopo il salvataggio, il grafico verrebbe ricreato
-    if prev:
-        drawings, note = prev[0]["drawings"], prev[0].get("note", "")
-        st.caption(f"Disegni caricati dall'ultimo grafico salvato di {sym} ({prev[0]['updated_at'][:10]}).")
+    if layer:
+        draw, note = layer.get("drawings", []), layer.get("note", "")
+        st.caption(f"Disegni di {sym} salvati il {fmt_ts(layer.get('updated_at', ''))}. "
+                   "I prezzi si aggiornano comunque con le nuove sedute.")
     else:
-        st.caption("Strumenti di disegno a sinistra del grafico. «Salva grafico» lo aggiunge a Grafici salvati.")
-    val = chart_widget.drawing_chart(daily, sym, ov, tf, drawings=drawings, note=note, key=f"chart_{key}",
-                                     status=st.session_state.get("_save_status"))
-    handle_save(val, setup["name"])
+        prev = saved.list_saved(STORE, sym)
+        if prev:
+            draw, note = prev[0]["drawings"], prev[0].get("note", "")
+            st.caption(f"Disegni dall'ultimo grafico di {sym} in galleria ({prev[0]['updated_at'][:10]}). "
+                       "«Salva disegni» li associa al titolo.")
+        else:
+            st.caption("Disegna con gli strumenti a sinistra; «Salva disegni» li associa al titolo, "
+                       "«Indicatori» aggiunge SMA, EMA, Bollinger, MACD.")
+    val = chart_widget.drawing_chart(daily, sym, ov, tf, drawings=draw, note=note, key=f"chart_{key}",
+                                     status=st.session_state.get("_save_status"), prefs=chart_prefs())
+    handle_chart_event(val, setup["name"])
 
 
 def clickable_table(view: pd.DataFrame, styled, key: str) -> int:
@@ -462,8 +495,10 @@ with tab_scan:
             st.write("Elenco titoli e market cap…")
             univ = data.load_universe(cfg.get("universe", {}))
             univ = data.prefilter_universe(univ, loosest_filters(cfg["setups"]))
-            tickers = univ["symbol"].tolist() + [w["symbol"] for w in watchlist.load(STORE)]
-            st.write(f"{len(tickers):,} titoli da seguire (filtri di liquidità dei setup + watchlist).")
+            followed = [w["symbol"] for w in watchlist.load(STORE)] + [g["symbol"] for g in saved.list_saved(STORE)] + \
+                [json.loads(f.read_text(encoding="utf-8")).get("symbol", "") for f in (ROOT / "drawings").glob("*.json")]
+            tickers = univ["symbol"].tolist() + [t for t in followed if t]
+            st.write(f"{len(tickers):,} titoli da seguire (filtri di liquidità dei setup + watchlist, grafici salvati e disegni).")
             bar = st.progress(0.0)
             summary = pricedb.update(
                 tickers, univ, add_new=add_new, new_limit=new_limit, log=st.write,
@@ -613,15 +648,15 @@ with tab_saved:
         if daily is None or daily.empty:
             daily = get_one(item["symbol"])
         tf_s = chart_toolbar(item["symbol"], item.get("note", ""), daily, "saved", tf_default=item.get("timeframe", "W"))
-        st.caption(f"Disegni salvati il {item['updated_at'].replace('T', ' ')[:16]}  ·  prezzi aggiornati a oggi  ·  "
-                   "salvando di nuovo aggiorni questo grafico")
+        st.caption(f"Disegni salvati il {item['updated_at'].replace('T', ' ')[:16]}  ·  prezzi aggiornati all'ultima seduta  ·  "
+                   "«Salva modifiche» aggiorna questo grafico, «Salva come nuovo» ne crea un altro")
         if daily is None or daily.empty:
             st.warning("Nessun dato per questo ticker.")
         else:
             val = chart_widget.drawing_chart(daily, item["symbol"], None, tf_s, drawings=item["drawings"],
                                              note=item.get("note", ""), context=item["id"], key="chart_saved",
-                                             status=st.session_state.get("_save_status"))
-            handle_save(val, item.get("setup", ""), chart_id=item["id"])
+                                             status=st.session_state.get("_save_status"), prefs=chart_prefs())
+            handle_chart_event(val, item.get("setup", ""), chart_id=item["id"])
         st.divider()
 
     if not items:

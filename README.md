@@ -71,14 +71,14 @@ Su Windows, le volte successive basta un doppio clic su `avvia.bat` (per chiuder
 
 L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tramite Google riservato alle persone che autorizzi e dati separati per ogni utente. I prezzi vengono aggiornati ogni sera da GitHub Actions. Istruzioni passo passo in **[GUIDA-ONLINE.md](GUIDA-ONLINE.md)**.
 
-## Grafici, disegni e "Grafici salvati"
+## Grafici, indicatori e disegni
 
-- Nella tabella dei risultati **clicca una riga**: il grafico sotto mostra quel titolo, con resistenza, supporto e target già tracciati (sono linee normali: puoi trascinarle o cancellarle).
-- **Barra degli strumenti a sinistra**: linea orizzontale, raggio orizzontale, trendline, raggio, canale parallelo, rettangolo, Fibonacci, linea di prezzo, linea verticale, testo (usa il testo del campo Nota); poi magnete, blocca, mostra/nascondi, elimina selezionato (anche con il tasto Canc) e cancella tutto.
-- **Salva grafico** salva disegni, nota e immagine nella scheda **Grafici salvati**: galleria con miniature, filtro, "Apri" (riapre il grafico con i prezzi aggiornati e i tuoi disegni; salvando di nuovo lo aggiorni) ed "Elimina".
-- Se un titolo ha già un grafico salvato, aprendolo dai risultati vengono ricaricati i tuoi ultimi disegni.
-- I salvataggi stanno in `saved_charts/`. Online (Streamlit Cloud) vengono anche salvati su GitHub, se hai configurato il token: così non si perdono quando l'app si riavvia.
-- I disegni non salvati si perdono quando cambi titolo o timeframe: salva prima.
+- Nelle tabelle **clicca una riga**: il grafico sotto mostra quel titolo, con resistenza, supporto e target già tracciati (sono disegni normali: puoi spostarli o cancellarli).
+- **Indicatori** (pulsante in alto nel grafico): RSI attivo di default, poi SMA (fino a 3, periodi a scelta), EMA, Bande di Bollinger, MACD e Volume, ognuno con i suoi periodi. Le scelte valgono per tutti i grafici e restano salvate.
+- **Strumenti di disegno** a sinistra: linee orizzontali, trendline, raggi, canali paralleli, rettangoli, Fibonacci, linee di prezzo e verticali, testo; magnete, blocca, mostra/nascondi, elimina (anche con Canc), cancella tutto.
+- **Salva disegni**: salva i disegni associati al titolo; ricompaiono in ogni suo grafico (scanner, watchlist, grafico singolo). Un pallino arancio sul pulsante indica modifiche non ancora salvate.
+- **Salva in galleria**: aggiunge un'istantanea (disegni, nota e immagine) alla scheda **Grafici salvati**. Riaprendola, «Salva modifiche» la aggiorna e «Salva come nuovo» ne crea un'altra.
+- **Prezzi sempre aggiornati**: i disegni sono agganciati alle date, i prezzi arrivano dal database. I titoli in watchlist, nei grafici salvati e con disegni salvati vengono aggiornati con le nuove sedute anche se non rientrano nei filtri dei setup.
 
 ## Watchlist
 
