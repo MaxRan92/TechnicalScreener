@@ -27,8 +27,10 @@ MONTHS = {
 # chiave -> (inglese, italiano)
 S: dict[str, tuple[str, str]] = {
     # ---------------------------------------------------------------- generale
-    "tf.W": ("Weekly", "Settimanale"),
+    "tf.H": ("Hourly", "Orario"),
     "tf.D": ("Daily", "Giornaliero"),
+    "tf.W": ("Weekly", "Settimanale"),
+    "tf.M": ("Monthly", "Mensile"),
     "err.config": ("Incomplete configuration: the [github] section with repo and token is missing from the secrets.",
                    "Configurazione incompleta: nei secrets manca la sezione [github] con repo e token."),
     "spin.universe": ("Loading the stock universe…", "Carico l'universo titoli…"),
@@ -113,6 +115,9 @@ S: dict[str, tuple[str, str]] = {
                        "Disegna con gli strumenti a sinistra; «Salva disegni» li associa al titolo, "
                        "«Indicatori» aggiunge SMA, EMA, Bollinger, MACD."),
     "chart.sub": ("{tf} · {d} · close {c}", "{tf} · {d} · chiusura {c}"),
+    "chart.sub_live": ("{tf} · updated {ts} · {c}", "{tf} · aggiornato alle {ts} · {c}"),
+    "chart.no_hourly": ("Hourly data not available right now: showing daily",
+                        "Dati orari non disponibili ora: mostro il giornaliero"),
     "ov.res": ("Resistance", "Resistenza"),
     "ov.sup": ("Support", "Supporto"),
     "ov.target": ("Target", "Target"),

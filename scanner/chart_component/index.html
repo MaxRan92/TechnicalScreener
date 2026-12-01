@@ -37,6 +37,18 @@
          border-radius: 4px; padding: 0 6px; font-family: inherit; font-size: 12px; }
   #ind .sw { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
   #ind .lbl { color: #64748b; font-size: 11px; }
+  #tfs { display: flex; }
+  #tfs button { height: 28px; min-width: 34px; padding: 0 8px; border: 1px solid #1f2a3d; margin-left: -1px; background: #131c2e;
+         color: #94a3b8; font: 700 11.5px/1 Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .03em; cursor: pointer; }
+  #tfs button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+  #tfs button:last-child { border-radius: 0 5px 5px 0; }
+  #tfs button:hover { color: #e2e8f0; }
+  #tfs button.on { color: #2dd4bf; border-color: #14b8a6; background: rgba(20,184,166,.12); position: relative; z-index: 1; }
+  #tfs button.wait { color: #f59e0b; }
+  #live { display: none; align-items: center; gap: 6px; color: #22c55e; font-size: 10.5px; font-weight: 800; letter-spacing: .12em; white-space: nowrap; }
+  #live.on { display: inline-flex; }
+  #live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(34,197,94,.55); } 50% { opacity: .55; box-shadow: 0 0 0 4px rgba(34,197,94,0); } }
   #msg { font-size: 12px; color: #22c55e; min-width: 70px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #wrap { display: flex; }
   #tools { width: 44px; border-right: 1px solid #1f2a3d; display: flex; flex-direction: column; align-items: center; padding-top: 6px; gap: 2px; background: #0f1729; }
@@ -51,7 +63,8 @@
 <body>
 <div id="frame">
 <div id="top">
-  <b id="sym"></b><span id="sub"></span><span id="spacer"></span>
+  <b id="sym"></b><span id="live">LIVE</span><span id="sub"></span><span id="spacer"></span>
+  <div id="tfs"></div>
   <button id="indBtn" class="btn ghost"></button>
   <input id="note">
   <button id="saveDraw" class="btn primary"></button>
@@ -86,6 +99,8 @@ const I18N = {
     notReady: "Chart not ready", saving: "Saving…", noReply: "No response from the dashboard",
     error: "Error: ", saved: "Saved", saveErr: "Save failed", noteDefault: "Note",
     periods: "periods", per: "per.", dev: "dev", par: "par.", volume: "Volume",
+    loading: "Loading…", liveTitle: "Market open: the chart updates every 30 seconds",
+    tf: { H: "Hourly (last 2 years)", D: "Daily", W: "Weekly", M: "Monthly" },
     tools: { cursor: "Cursor", hline: "Horizontal line", hray: "Horizontal ray", segment: "Trendline", ray: "Ray",
              channel: "Parallel channel", rect: "Rectangle", fib: "Fibonacci retracement", price: "Price line",
              vline: "Vertical line", text: "Text (uses the Note field above)", magnet: "Magnet: snap to OHLC prices",
@@ -101,6 +116,8 @@ const I18N = {
     notReady: "Grafico non pronto", saving: "Salvataggio…", noReply: "Nessuna risposta dalla dashboard",
     error: "Errore: ", saved: "Salvato", saveErr: "Errore nel salvataggio", noteDefault: "Nota",
     periods: "periodi", per: "per.", dev: "dev", par: "par.", volume: "Volume",
+    loading: "Caricamento…", liveTitle: "Mercato aperto: il grafico si aggiorna ogni 30 secondi",
+    tf: { H: "Orario (ultimi 2 anni)", D: "Giornaliero", W: "Settimanale", M: "Mensile" },
     tools: { cursor: "Cursore", hline: "Linea orizzontale", hray: "Raggio orizzontale", segment: "Trendline", ray: "Raggio",
              channel: "Canale parallelo", rect: "Rettangolo", fib: "Ritracciamento di Fibonacci", price: "Linea di prezzo",
              vline: "Linea verticale", text: "Testo (usa il campo Nota in alto)", magnet: "Magnete: aggancia ai prezzi OHLC",
@@ -208,6 +225,43 @@ function applyLang(lang, gallery) {
   sg.textContent = gallery ? L.saveNew : L.saveGal;       sg.title = gallery ? L.saveNewTitle : L.saveGalTitle;
 }
 applyLang("en", false);
+
+// ------------------------------------------------------------------ Timeframe (1H / 1D / 1W / 1M)
+const TF_KEYS = ["H", "D", "W", "M"], TF_LABEL = { H: "1H", D: "1D", W: "1W", M: "1M" };
+let curTf = "W";
+function renderTfs() {
+  const box = document.getElementById("tfs");
+  box.innerHTML = "";
+  TF_KEYS.forEach(k => {
+    const b = document.createElement("button");
+    b.textContent = TF_LABEL[k]; b.title = L.tf[k];
+    if (k === curTf) b.classList.add("on");
+    b.onclick = () => {
+      if (k === curTf || !chart || !args) return;
+      b.classList.add("wait");
+      // i disegni non ancora salvati passano al nuovo timeframe
+      ST.value({ action: "tf", tf: k, nonce: newNonce(), drawings: serialize(), note: document.getElementById("note").value,
+                 dirty: document.getElementById("saveDraw").classList.contains("dirty"), symbol: args.symbol,
+                 context: args.context || null });
+      showMsg(L.loading, "#94a3b8");
+    };
+    box.appendChild(b);
+  });
+}
+function updateHeader(a) {
+  document.getElementById("sub").textContent = a.subtitle || "";
+  const lv = document.getElementById("live");
+  lv.classList.toggle("on", !!a.live); lv.title = L.liveTitle;
+}
+const toBars = raw => (raw || []).map(x => ({ timestamp: x[0], open: x[1], high: x[2], low: x[3], close: x[4], volume: x[5] }));
+// Aggiornamento in tempo reale: aggiorna l'ultima candela e aggiunge le nuove, senza toccare zoom e disegni
+function updateBars(raw) {
+  if (!chart || !raw || !raw.length) return;
+  const list = chart.getDataList();
+  if (!list.length) { chart.applyNewData(toBars(raw)); return; }
+  const lastTs = list[list.length - 1].timestamp;
+  toBars(raw).forEach(b => { if (b.timestamp >= lastTs) chart.updateData(b); });
+}
 
 function setActive(k) { ["cursor","hline","hray","segment","ray","channel","rect","fib","price","vline","text"].forEach(x => btn[x].classList.toggle("on", x === k)); }
 
@@ -336,7 +390,7 @@ function applyIndicators() {
     const id = chart.createIndicator({ name: "RSI", precision: 1, calcParams: [p.rsi.period], styles: indStyles([{ color: RSI_COLOR, size: 1.4 }]) },
       false, { height: PANE_H.RSI });
     managed.push({ paneId: id, name: "RSI" }); extra += PANE_H.RSI;
-    const t0 = args.candles.length ? args.candles[0].timestamp : 0;
+    const t0 = args.candles.length ? args.candles[0][0] : 0;
     [70, 30].forEach(v => {
       const oid = chart.createOverlay({ name: "horizontalStraightLine", points: [{ timestamp: t0, value: v }], lock: true,
         styles: { line: { color: "#334155", style: "dashed", size: 1 }, point: { radius: 0, borderSize: 0, activeRadius: 0, activeBorderSize: 0 } } }, id);
@@ -421,17 +475,16 @@ function build(a) {
   building = true;
   if (chart) { klinecharts.dispose(el); ids.clear(); managed = []; levelIds = []; }
   el.style.height = ((a.height || 480) + 28 + 165) + "px";
+  curTf = a.timeframe || "W";
   chart = klinecharts.init(el, {
     locale: a.lang === "it" ? "it-IT" : "en-US",
     timezone: "UTC",
+    // le candele arrivano con l'ora locale della borsa scritta come UTC: la mostro così com'è
     customApi: { formatDate: (fmt, ts, format, type) => {
       const iso = new Date(ts).toISOString();
-      if (type === 2) {   // etichette asse X
-        if (format === "YYYY") return iso.slice(0, 4);
-        if (format === "YYYY-MM") return iso.slice(0, 7);
-        if (format === "MM-DD") return iso.slice(5, 10);
-      }
-      return iso.slice(0, 10);   // solo data, niente orario
+      const Y = iso.slice(0, 4), M = iso.slice(5, 7), D = iso.slice(8, 10), h = iso.slice(11, 13), m = iso.slice(14, 16);
+      if (type === 2) return format.replace("YYYY", Y).replace("MM", M).replace("DD", D).replace("HH", h).replace("mm", m);
+      return curTf === "H" ? `${Y}-${M}-${D} ${h}:${m}` : `${Y}-${M}-${D}`;   // legenda e mirino
     } },
     styles: {
       grid: { horizontal: { color: "#152033" }, vertical: { color: "#152033" } },
@@ -467,7 +520,7 @@ function build(a) {
       },
     },
   });
-  chart.applyNewData(a.candles);
+  chart.applyNewData(toBars(a.candles));
   if (!prefsDirty && a.prefs) { prefs = JSON.parse(JSON.stringify(a.prefs)); prefsJson = JSON.stringify(prefs); }
   if (!prefs) prefs = { rsi: { on: true, period: 14 }, sma: [{ on: false, period: 20 }, { on: false, period: 50 }, { on: false, period: 200 }],
                         ema: { on: false, period: 21 }, boll: { on: false, period: 20, mult: 2 },
@@ -480,11 +533,13 @@ function build(a) {
     if (id) ids.add(id);
   });
   document.getElementById("sym").textContent = a.symbol;
-  document.getElementById("sub").textContent = a.subtitle || "";
+  updateHeader(a);
   document.getElementById("note").value = a.note || "";
   applyLang(a.lang, !!a.context);
+  renderTfs();
   if (document.getElementById("ind").classList.contains("show")) renderPanel();
-  setDirty(false);
+  setDirty(!!a.dirty);
+  showMsg(a.notice || "", "#f59e0b");
   building = false;
 }
 
@@ -493,7 +548,7 @@ window.addEventListener("message", ev => {
   if (!d || d.type !== "streamlit:render") return;
   args = d.args;
   if (args.render_key !== renderedKey) { renderedKey = args.render_key; build(args); }
-  else syncPrefs(args.prefs);
+  else { syncPrefs(args.prefs); updateBars(args.candles); updateHeader(args); }
   checkStatus(args.status);
 });
 // Il grafico può essere creato dentro una scheda nascosta (larghezza 0): quando diventa
@@ -506,7 +561,9 @@ function fitView() {
   const w = el.clientWidth;
   // ricentro finché l'utente non ha ancora zoomato/spostato il grafico
   if (!needFit && (touched || Math.abs(w - lastFitW) < 40)) return;
-  chart.setBarSpace(Math.max(1.5, Math.min(12, (w - 80) / Math.max(40, args.candles.length))));
+  // all'apertura: tutto lo storico; sull'orario solo le ultime ~300 barre (circa due mesi)
+  const shown = curTf === "H" ? Math.min(args.candles.length, 300) : args.candles.length;
+  chart.setBarSpace(Math.max(1.5, Math.min(12, (w - 80) / Math.max(40, shown))));
   chart.scrollToRealTime();
   lastFitW = w; needFit = false;
 }

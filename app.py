@@ -178,12 +178,21 @@ def chart_prefs() -> dict:
     return st.session_state["chart_prefs"]
 
 
-def handle_chart_event(val, setup_name: str, chart_id: str | None = None) -> None:
+def _rerun_chart() -> None:
+    """Riesegue solo il grafico (più veloce); se non si può, tutta la pagina."""
+    try:
+        st.rerun(scope="fragment")
+    except Exception:
+        st.rerun()
+
+
+def handle_chart_event(val, setup_name: str, chart_id: str | None = None, key: str = "") -> None:
     """Azioni dal grafico (ognuna registrata una sola volta, poi l'esito torna al grafico):
     - save_drawings: disegni del titolo (in galleria: aggiorna il grafico salvato aperto);
     - save_gallery: nuova istantanea in Grafici salvati;
-    - prefs: indicatori scelti."""
-    if not val or val.get("action") not in ("save_drawings", "save_gallery", "prefs"):
+    - prefs: indicatori scelti;
+    - tf: timeframe scelto (i disegni non ancora salvati passano al nuovo timeframe)."""
+    if not val or val.get("action") not in ("save_drawings", "save_gallery", "prefs", "tf"):
         return
     seen = st.session_state.setdefault("_saved_nonces", set())
     nonce = val.get("nonce")
@@ -197,6 +206,13 @@ def handle_chart_event(val, setup_name: str, chart_id: str | None = None) -> Non
         except Exception as e:
             st.toast(t("chart.prefs_err", e=e))
         return
+    if action == "tf":
+        if val.get("tf") in chart_widget.TIMEFRAMES:
+            st.session_state[f"tf_{key}"] = val["tf"]
+        st.session_state[f"draft_{key}"] = {"symbol": sym, "context": val.get("context"),
+                                            "drawings": val.get("drawings", []), "note": val.get("note", ""),
+                                            "dirty": bool(val.get("dirty"))}
+        _rerun_chart()
     try:
         if action == "save_drawings" and chart_id:
             saved.save(STORE, val, setup=setup_name, chart_id=chart_id)
@@ -207,6 +223,8 @@ def handle_chart_event(val, setup_name: str, chart_id: str | None = None) -> Non
         else:
             saved.save(STORE, val, setup=setup_name)
             msg = t("chart.added_gallery")
+        if action == "save_drawings":
+            st.session_state.pop(f"draft_{key}", None)
         st.session_state["_save_status"] = {"nonce": nonce, "ok": True, "msg": msg, "action": action}
     except Exception as e:
         st.session_state["_save_status"] = {"nonce": nonce, "ok": False, "action": action,
@@ -215,25 +233,100 @@ def handle_chart_event(val, setup_name: str, chart_id: str | None = None) -> Non
     st.rerun()
 
 
-def chart_with_drawings(daily: pd.DataFrame, sym: str, ov, tf: str, key: str) -> None:
-    """Grafico disegnabile. Ricarica i disegni salvati per il titolo (o, per i grafici fatti con la
-    versione precedente, quelli dell'ultimo grafico in galleria). I prezzi sono sempre quelli aggiornati."""
-    layer = drawings.get(STORE, sym)
-    draw, note = None, ""
-    # la riga di testo c'è sempre: se comparisse solo dopo il salvataggio, il grafico verrebbe ricreato
-    if layer:
-        draw, note = layer.get("drawings", []), layer.get("note", "")
-        st.caption(t("chart.cap_layer", sym=sym, ts=fmt_ts(layer.get("updated_at", ""))))
-    else:
-        prev = saved.list_saved(STORE, sym)
-        if prev:
-            draw, note = prev[0]["drawings"], prev[0].get("note", "")
-            st.caption(t("chart.cap_gallery", sym=sym, d=fmt_date(prev[0]["updated_at"][:10])))
+# --------------------------------------------------------------------------- #
+# Dati intraday: scaricati solo per il titolo aperto nel grafico
+# --------------------------------------------------------------------------- #
+LIVE_EVERY = 30   # secondi tra un aggiornamento e l'altro a mercato aperto
+
+
+@st.cache_data(ttl=20, show_spinner=False)
+def intraday_recent(sym: str):
+    """Ultime sedute a barre orarie: candela in corso e prezzo aggiornato."""
+    return data.download_intraday(sym, period="5d")
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def _intraday_history(sym: str):
+    for period in ("2y", "1y", "6mo"):
+        df, tz, fetched = data.download_intraday(sym, period=period)
+        if len(df):
+            return df, tz, fetched
+    raise LookupError(sym)   # un errore non resta in cache: si riprova alla volta successiva
+
+
+def intraday_history(sym: str):
+    """Storico orario per il grafico 1H (Yahoo: al massimo gli ultimi 730 giorni)."""
+    try:
+        return _intraday_history(sym)
+    except LookupError:
+        return pd.DataFrame(), "", ""
+
+
+def live_chart(daily: pd.DataFrame | None, sym: str, name: str, ov, key: str, *, tf_default="W",
+               setup_name: str = "", context: str | None = None, saved_drawings: list | None = None,
+               saved_note: str = "", saved_caption: str = "", chart_id: str | None = None, before_chart=None) -> None:
+    """Titolo con prezzo e variazione, pulsante watchlist e grafico disegnabile.
+
+    I disegni salvati per il titolo vengono ricaricati (o, per i grafici fatti con la versione
+    precedente, quelli dell'ultimo grafico in galleria). Le barre intraday di Yahoo aggiungono la
+    seduta in corso; a mercato aperto questa parte della pagina si riaggiorna da sola ogni 30 secondi.
+    context = id del grafico salvato aperto dalla galleria (con i suoi disegni)."""
+    recent, tz, _ = intraday_recent(sym)
+    live_at_start = data.is_live(recent, tz)
+
+    def body():
+        rec, tzr, fetched = intraday_recent(sym)
+        live = data.is_live(rec, tzr)
+        if live != live_at_start:   # mercato appena aperto o chiuso: riparto con l'aggiornamento giusto
+            st.rerun()
+        dl = chart_widget.with_intraday(daily, rec, live)
+        close = float(dl["Close"].iloc[-1]) if dl is not None and len(dl) else None
+        c1, c2 = st.columns([5, 1.6], vertical_alignment="center")
+        c1.html(ui.ticker_head(sym, name, close, chg_1d(dl)))
+        with c2:
+            watch_button(sym, name, close, key)
+        if before_chart:
+            before_chart()
+        if dl is None or dl.empty:
+            st.warning(t("res.no_data", sym=sym))
+            return
+        # disegni: quelli non ancora salvati (cambio di timeframe) > grafico della galleria > disegni del titolo
+        draft = st.session_state.get(f"draft_{key}")
+        if draft and (draft["symbol"] != sym or draft.get("context") != context):
+            st.session_state.pop(f"draft_{key}", None)
+            draft = None
+        # la riga di testo c'è sempre: se comparisse solo dopo il salvataggio, il grafico verrebbe ricreato
+        if context:
+            draw, note = saved_drawings, saved_note
+            st.caption(saved_caption)
         else:
-            st.caption(t("chart.cap_hint"))
-    val = chart_widget.drawing_chart(daily, sym, ov, tf, drawings=draw, note=note, key=f"chart_{key}",
-                                     status=st.session_state.get("_save_status"), prefs=chart_prefs())
-    handle_chart_event(val, setup["name"])
+            layer = drawings.get(STORE, sym)
+            draw, note = None, ""
+            if layer:
+                draw, note = layer.get("drawings", []), layer.get("note", "")
+                st.caption(t("chart.cap_layer", sym=sym, ts=fmt_ts(layer.get("updated_at", ""))))
+            else:
+                prev = saved.list_saved(STORE, sym)
+                if prev:
+                    draw, note = prev[0]["drawings"], prev[0].get("note", "")
+                    st.caption(t("chart.cap_gallery", sym=sym, d=fmt_date(prev[0]["updated_at"][:10])))
+                else:
+                    st.caption(t("chart.cap_hint"))
+        dirty = False
+        if draft:
+            draw, note, dirty = draft["drawings"], draft["note"], draft["dirty"]
+        tf = st.session_state.get(f"tf_{key}", tf_default)
+        hourly = None
+        if tf == "H":
+            hourly = data.combine_intraday(intraday_history(sym)[0], rec)
+        updated = pd.Timestamp(fetched).strftime("%H:%M:%S") if fetched else ""
+        val = chart_widget.drawing_chart(dl, sym, ov, tf, hourly=hourly, live=live, updated=updated,
+                                         drawings=draw, note=note, context=context, key=f"chart_{key}",
+                                         status=st.session_state.get("_save_status"), prefs=chart_prefs(),
+                                         dirty=dirty)
+        handle_chart_event(val, setup_name, chart_id=chart_id, key=key)
+
+    st.fragment(body, run_every=LIVE_EVERY if live_at_start else None, key=f"frag_{key}")()
 
 
 def clickable_table(view: pd.DataFrame, styled, key: str) -> int:
@@ -274,29 +367,10 @@ def watch_button(sym: str, name: str = "", price: float | None = None, key: str 
             st.rerun()
 
 
-def tf_select(key: str, default: str = "W") -> str:
-    """Selettore Settimanale / Giornaliero."""
-    v = st.segmented_control("Timeframe", ["W", "D"], default=default, format_func=lambda x: t(f"tf.{x}"),
-                             key=f"tf_{key}", label_visibility="collapsed")
-    return v or default
-
-
 def chg_1d(daily: pd.DataFrame | None) -> float | None:
     if daily is None or len(daily) < 2:
         return None
     return float(daily["Close"].iloc[-1] / daily["Close"].iloc[-2] - 1)
-
-
-def chart_toolbar(sym: str, name: str, daily: pd.DataFrame | None, key: str, price=None, tf_default="W") -> str:
-    """Riga sopra il grafico: ticker, prezzo e variazione · timeframe · watchlist."""
-    c1, c2, c3 = st.columns([4, 1.6, 1.6], vertical_alignment="center")
-    close = float(daily["Close"].iloc[-1]) if daily is not None and len(daily) else None
-    c1.html(ui.ticker_head(sym, name, close, chg_1d(daily)))
-    with c2:
-        tf = tf_select(key, tf_default)
-    with c3:
-        watch_button(sym, name, price if price is not None else close, key)
-    return tf
 
 
 def param_widget(key: str, spec: dict, value, wkey: str):
@@ -534,14 +608,10 @@ def show_results(res: pd.DataFrame, prices: dict | None, key: str, res_setup: di
     row = res.iloc[i]
     sym = row["symbol"]
     daily = prices[sym] if prices and sym in prices else get_one(sym)
-    tf = chart_toolbar(sym, row.get("name", ""), daily, key, row.get("close"))
-    if daily is None or daily.empty:
-        st.warning(t("res.no_data", sym=sym))
-        return
     ov = row.get("_overlay") if "_overlay" in res else None
-    if ov is None or (isinstance(ov, float) and pd.isna(ov)):
+    if (ov is None or (isinstance(ov, float) and pd.isna(ov))) and daily is not None and len(daily):
         ov = compute_overlay(daily, res_setup)
-    chart_with_drawings(daily, sym, ov, tf, key)
+    live_chart(daily, sym, row.get("name", ""), ov, key, setup_name=res_setup.get("name", ""))
 
 
 # --------------------------------------------------------------------------- #
@@ -689,17 +759,19 @@ with tab_chart:
             st.warning(t("ch.no_data"))
         else:
             ch = compute_overlay(daily, setup)
-            tf1 = chart_toolbar(tk, symbol_name(tk), daily, "single")
-            if isinstance(ch, ind.Base):
-                st.caption(t("ch.base", w=ch.weeks, since=fmt_date(str(ch.start.date())), res=f"{ch.resistance:.2f}",
-                             dist=f"{ch.dist_to_res:+.1%}", sup=f"{ch.support:.2f}", depth=f"{ch.depth_pct:.0%}",
-                             rt=ch.res_touches, stt=ch.sup_touches, tgt=f"{ch.target:.2f}"))
-            elif ch is not None:
-                st.caption(t("ch.channel", w=ch.weeks, slope=f"{ch.slope_annual:+.0%}", width=f"{ch.width_pct:.0%}",
-                             pos=f"{ch.position:.2f}"))
-            else:
-                st.caption(t("ch.none"))
-            chart_with_drawings(daily, tk, ch, tf1, "single")
+
+            def base_caption(ch=ch):
+                if isinstance(ch, ind.Base):
+                    st.caption(t("ch.base", w=ch.weeks, since=fmt_date(str(ch.start.date())), res=f"{ch.resistance:.2f}",
+                                 dist=f"{ch.dist_to_res:+.1%}", sup=f"{ch.support:.2f}", depth=f"{ch.depth_pct:.0%}",
+                                 rt=ch.res_touches, stt=ch.sup_touches, tgt=f"{ch.target:.2f}"))
+                elif ch is not None:
+                    st.caption(t("ch.channel", w=ch.weeks, slope=f"{ch.slope_annual:+.0%}", width=f"{ch.width_pct:.0%}",
+                                 pos=f"{ch.position:.2f}"))
+                else:
+                    st.caption(t("ch.none"))
+
+            live_chart(daily, tk, symbol_name(tk), ch, "single", setup_name=setup["name"], before_chart=base_caption)
 
 # --------------------------------------------------------------------------- #
 # Scheda Grafici salvati
@@ -715,15 +787,13 @@ with tab_saved:
         daily = PRICES.get(item["symbol"])
         if daily is None or daily.empty:
             daily = get_one(item["symbol"])
-        tf_s = chart_toolbar(item["symbol"], item.get("note", ""), daily, "saved", tf_default=item.get("timeframe", "W"))
-        st.caption(t("sv.cap", ts=fmt_ts(item["updated_at"])))
         if daily is None or daily.empty:
             st.warning(t("ch.no_data"))
         else:
-            val = chart_widget.drawing_chart(daily, item["symbol"], None, tf_s, drawings=item["drawings"],
-                                             note=item.get("note", ""), context=item["id"], key="chart_saved",
-                                             status=st.session_state.get("_save_status"), prefs=chart_prefs())
-            handle_chart_event(val, item.get("setup", ""), chart_id=item["id"])
+            live_chart(daily, item["symbol"], item.get("note", ""), None, f"saved_{item['id']}",
+                       tf_default=item.get("timeframe", "W"), setup_name=item.get("setup", ""), context=item["id"],
+                       saved_drawings=item["drawings"], saved_note=item.get("note", ""),
+                       saved_caption=t("sv.cap", ts=fmt_ts(item["updated_at"])), chart_id=item["id"])
         st.divider()
 
     if not items:
@@ -820,18 +890,18 @@ with tab_watch:
         d = prices_wl.get(sym)
         if d is None or d.empty:
             d = get_one(sym)
-        tfw = chart_toolbar(sym, r["name"], d, "watch")
-        n1, n2 = st.columns([5, 1], vertical_alignment="center")
-        with n1:
-            note_new = st.text_input(t("wl.note"), value=r["note"], key=f"wl_note_{sym}", label_visibility="collapsed",
-                                     placeholder=t("wl.note_ph"))
-            if note_new != r["note"]:
-                watchlist.set_note(STORE, sym, note_new)
-                st.rerun()
-        if d is None or d.empty:
-            st.warning(t("res.no_data", sym=sym))
-        else:
-            chart_with_drawings(d, sym, compute_overlay(d, setup), tfw, "watch")
+
+        def note_box(sym=sym, old_note=r["note"]):
+            n1, n2 = st.columns([5, 1], vertical_alignment="center")
+            with n1:
+                note_new = st.text_input(t("wl.note"), value=old_note, key=f"wl_note_{sym}",
+                                         label_visibility="collapsed", placeholder=t("wl.note_ph"))
+                if note_new != old_note:
+                    watchlist.set_note(STORE, sym, note_new)
+                    st.rerun()
+
+        ov_w = compute_overlay(d, setup) if d is not None and len(d) else None
+        live_chart(d, sym, r["name"], ov_w, "watch", setup_name=setup["name"], before_chart=note_box)
 
 # --------------------------------------------------------------------------- #
 # Scheda Utenti (solo amministratore, online)

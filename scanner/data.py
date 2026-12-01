@@ -158,6 +158,67 @@ def download_one(ticker: str, period: str = "5y") -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- #
+# Intraday (grafico orario e candela della seduta in corso)
+# --------------------------------------------------------------------------- #
+def download_intraday(ticker: str, period: str = "5d", interval: str = "1h") -> tuple[pd.DataFrame, str, str]:
+    """Barre intraday dell'orario di borsa regolare, con l'ora LOCALE della borsa (indice senza fuso).
+    Ritorna (barre, fuso della borsa, ora dello scarico). Barre vuote se Yahoo non risponde.
+    Yahoo dà le barre orarie al massimo per gli ultimi 730 giorni."""
+    import yfinance as yf
+
+    fetched = pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds")
+    try:
+        df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=True, prepost=False)
+    except Exception:
+        return pd.DataFrame(), "", fetched
+    if df is None or df.empty:
+        return pd.DataFrame(), "", fetched
+    tz = str(df.index.tz) if getattr(df.index, "tz", None) is not None else ""
+    df = df[["Open", "High", "Low", "Close", "Volume"]].dropna(subset=["Close"])
+    if tz:
+        df.index = df.index.tz_localize(None)
+    return _merge_live_row(df), tz, fetched
+
+
+def _merge_live_row(df: pd.DataFrame) -> pd.DataFrame:
+    """Yahoo a volte aggiunge in fondo una riga con l'orario dell'ultimo scambio (es. 10:47 dopo la
+    barra delle 10:30): la unisco alla barra in corso, così le candele restano sulla griglia oraria."""
+    if len(df) < 3:
+        return df
+    step = pd.Series(df.index[-13:-1]).diff().dropna().min()   # passo della griglia, senza l'ultima riga
+    last, prev = df.index[-1], df.index[-2]
+    if last - prev < step and (last.minute, last.second) != (prev.minute, prev.second):
+        df = df.copy()
+        df.loc[prev, "High"] = max(df.loc[prev, "High"], df.loc[last, "High"])
+        df.loc[prev, "Low"] = min(df.loc[prev, "Low"], df.loc[last, "Low"])
+        df.loc[prev, "Close"] = df.loc[last, "Close"]
+        df.loc[prev, "Volume"] = df.loc[prev, "Volume"] + df.loc[last, "Volume"]
+        df = df.iloc[:-1]
+    return df
+
+
+def combine_intraday(history: pd.DataFrame | None, recent: pd.DataFrame | None) -> pd.DataFrame:
+    """Storico orario (scaricato al massimo una volta l'ora) + ultime barre (scaricate ogni 30 s)."""
+    parts = [d for d in (history, recent) if d is not None and len(d)]
+    if not parts:
+        return pd.DataFrame()
+    out = pd.concat(parts)
+    return out[~out.index.duplicated(keep="last")].sort_index()
+
+
+def is_live(intraday: pd.DataFrame | None, tz: str) -> bool:
+    """Mercato aperto: l'ultima barra oraria è iniziata meno di un'ora fa (ora locale della borsa)."""
+    if intraday is None or intraday.empty or not tz:
+        return False
+    try:
+        now = pd.Timestamp.now(tz=tz).tz_localize(None)
+    except Exception:
+        return False
+    age = now - intraday.index[-1]
+    return now.weekday() < 5 and pd.Timedelta(0) <= age < pd.Timedelta(minutes=60)
+
+
+# --------------------------------------------------------------------------- #
 # Ricerca ticker per nome (Yahoo Finance, gratuita): "Racing Forc" -> RFG.MI
 # --------------------------------------------------------------------------- #
 def search_tickers(query: str, max_results: int = 10) -> list[dict]:

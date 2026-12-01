@@ -75,6 +75,8 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 
 ## Grafici, indicatori e disegni
 
+- **Timeframe** nella barra in alto del grafico, a sinistra di Indicators: **1H** (orario, ultimi 2 anni: è il massimo che Yahoo dà gratis), **1D**, **1W**, **1M**. Cambiando timeframe i disegni non ancora salvati restano.
+- **Tempo reale**: aprendo un grafico l'app scarica da Yahoo le barre orarie degli ultimi giorni, solo per quel titolo, e aggiunge la seduta in corso. A mercato aperto compare **LIVE** e il grafico si aggiorna da solo ogni 30 secondi (ultima candela, prezzo e variazione), senza perdere zoom e disegni. Azioni USA (NYSE, NASDAQ): tempo reale; Borsa Italiana (.MI): 20 minuti di ritardo. Se Yahoo non risponde, il grafico usa i dati del database. Lo scanner resta sui dati di chiusura.
 - Nelle tabelle **clicca una riga**: il grafico sotto mostra quel titolo, con resistenza, supporto e target già tracciati (sono disegni normali: puoi spostarli o cancellarli).
 - **Indicatori** (pulsante in alto nel grafico): RSI attivo di default, poi SMA (fino a 3, periodi a scelta), EMA, Bande di Bollinger, MACD e Volume, ognuno con i suoi periodi. Le scelte valgono per tutti i grafici e restano salvate.
 - **Strumenti di disegno** a sinistra: linee orizzontali, trendline, raggi, canali paralleli, rettangoli, Fibonacci, linee di prezzo e verticali, testo; magnete, blocca, mostra/nascondi, elimina (anche con Canc), cancella tutto.
