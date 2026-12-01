@@ -71,9 +71,29 @@
       "color": "#22c55e"
      }
     }
+   },
+   {
+    "name": "segment",
+    "points": [
+     {
+      "timestamp": 1743724800000,
+      "value": 19.517264542839506
+     },
+     {
+      "timestamp": 1795737600000,
+      "value": 35.67315147200672
+     }
+    ],
+    "extendData": null,
+    "styles": {
+     "line": {
+      "color": "#2dd4bf",
+      "size": 1.5
+     }
+    }
    }
   ],
   "created_at": "2026-12-01T20:02:57+01:00",
-  "updated_at": "2026-12-01T20:02:57+01:00"
+  "updated_at": "2026-12-01T20:03:52+01:00"
  }
 ]
