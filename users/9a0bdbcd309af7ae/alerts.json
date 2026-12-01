@@ -38,5 +38,5 @@
   "sort_by": "base_weeks",
   "sort_ascending": false
  },
- "send_empty": true
+ "send_empty": false
 }
