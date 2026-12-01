@@ -80,6 +80,12 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 - **Salva in galleria**: aggiunge un'istantanea (disegni, nota e immagine) alla scheda **Grafici salvati**. Riaprendola, «Salva modifiche» la aggiorna e «Salva come nuovo» ne crea un'altra.
 - **Prezzi sempre aggiornati**: i disegni sono agganciati alle date, i prezzi arrivano dal database. I titoli in watchlist, nei grafici salvati e con disegni salvati vengono aggiornati con le nuove sedute anche se non rientrano nei filtri dei setup.
 
+## Lingua
+
+- L'app è in **inglese** di default; il selettore **EN / IT** in alto a destra passa all'italiano (anche grafici, tabelle e setup).
+- La scelta viene ricordata per ogni utente (`settings.json`) e resta nel link (`?lang=it`), così vale anche per la pagina di accesso.
+- I testi sono tutti in `scanner/i18n.py`; le etichette di condizioni e parametri dei setup sono in `scanner/setups.py`.
+
 ## Watchlist
 
 - Sopra ogni grafico (risultati dello scanner, grafico singolo, grafici salvati) c'è **Aggiungi alla watchlist**.
@@ -89,7 +95,7 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 ## Aggiungere nuovi setup
 
 - **Dalla dashboard**: "Duplica" un setup, cambia nome e parametri, aggiungi/rimuovi condizioni.
-- **Nuove condizioni** (es. RSI, breakout di volume, pattern): in `scanner/setups.py` scrivi una funzione e decorala con `@condition("nome", {...parametri...})`. La dashboard genera automaticamente i controlli. Già presenti: `lateral_base`, `near_52w_high`, `weekly_channel`, `above_sma`, `volume_surge`.
+- **Nuove condizioni** (es. RSI, breakout di volume, pattern): in `scanner/setups.py` scrivi una funzione e decorala con `@condition("nome", {...parametri...})`; le etichette si scrivono nelle due lingue con `_l("English", "Italiano")`. La dashboard genera automaticamente i controlli. Già presenti: `lateral_base`, `near_52w_high`, `weekly_channel`, `above_sma`, `volume_surge`.
 
 ## Struttura
 
@@ -106,6 +112,7 @@ scanner/chart_widget.py grafico interattivo con disegni (componente in scanner/c
 scanner/saved.py        grafici salvati (saved_charts/)
 scanner/watchlist.py    watchlist (watchlist.json)
 scanner/ui.py           stile della dashboard
+scanner/i18n.py         testi dell'interfaccia in inglese e italiano
 scanner/storage.py      dove si salvano i dati utente (cartella locale o GitHub)
 scanner/remote.py       prezzi online (release GitHub) e avvio dell'aggiornamento
 update_prices.py        aggiornamento prezzi da riga di comando (usato da GitHub Actions)

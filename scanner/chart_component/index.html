@@ -52,10 +52,10 @@
 <div id="frame">
 <div id="top">
   <b id="sym"></b><span id="sub"></span><span id="spacer"></span>
-  <button id="indBtn" class="btn ghost" title="Indicatori tecnici">Indicatori</button>
-  <input id="note" placeholder="Nota (usata anche dallo strumento Testo)">
-  <button id="saveDraw" class="btn primary" title="Salva i disegni di questo titolo: riappaiono in ogni suo grafico">Salva disegni</button>
-  <button id="saveGal" class="btn ghost" title="Aggiunge un'istantanea a Grafici salvati">Salva in galleria</button>
+  <button id="indBtn" class="btn ghost"></button>
+  <input id="note">
+  <button id="saveDraw" class="btn primary"></button>
+  <button id="saveGal" class="btn ghost"></button>
   <span id="msg"></span>
 </div>
 <div id="ind"></div>
@@ -74,6 +74,44 @@ const ST = {
   height(h) { this.send("streamlit:setFrameHeight", { height: h }); },
   value(v) { this.send("streamlit:setComponentValue", { value: v, dataType: "json" }); },
 };
+
+// ------------------------------------------------------------------ Testi (inglese / italiano; lingua da args.lang)
+const I18N = {
+  en: {
+    ind: "Indicators", indTitle: "Technical indicators", notePh: "Note (also used by the Text tool)",
+    saveDraw: "Save drawings", saveDrawTitle: "Save this ticker's drawings: they reappear in every chart of it",
+    saveChanges: "Save changes", saveChangesTitle: "Update this saved chart",
+    saveGal: "Save to gallery", saveGalTitle: "Add a snapshot to Saved charts",
+    saveNew: "Save as new", saveNewTitle: "Add a new snapshot to Saved charts",
+    notReady: "Chart not ready", saving: "Saving…", noReply: "No response from the dashboard",
+    error: "Error: ", saved: "Saved", saveErr: "Save failed", noteDefault: "Note",
+    periods: "periods", per: "per.", dev: "dev", par: "par.", volume: "Volume",
+    tools: { cursor: "Cursor", hline: "Horizontal line", hray: "Horizontal ray", segment: "Trendline", ray: "Ray",
+             channel: "Parallel channel", rect: "Rectangle", fib: "Fibonacci retracement", price: "Price line",
+             vline: "Vertical line", text: "Text (uses the Note field above)", magnet: "Magnet: snap to OHLC prices",
+             lock: "Lock all drawings", eye: "Show/hide drawings", del: "Delete selected drawing (Del)",
+             clear: "Clear all drawings" },
+  },
+  it: {
+    ind: "Indicatori", indTitle: "Indicatori tecnici", notePh: "Nota (usata anche dallo strumento Testo)",
+    saveDraw: "Salva disegni", saveDrawTitle: "Salva i disegni di questo titolo: riappaiono in ogni suo grafico",
+    saveChanges: "Salva modifiche", saveChangesTitle: "Aggiorna questo grafico salvato",
+    saveGal: "Salva in galleria", saveGalTitle: "Aggiunge un'istantanea a Grafici salvati",
+    saveNew: "Salva come nuovo", saveNewTitle: "Aggiunge una nuova istantanea a Grafici salvati",
+    notReady: "Grafico non pronto", saving: "Salvataggio…", noReply: "Nessuna risposta dalla dashboard",
+    error: "Errore: ", saved: "Salvato", saveErr: "Errore nel salvataggio", noteDefault: "Nota",
+    periods: "periodi", per: "per.", dev: "dev", par: "par.", volume: "Volume",
+    tools: { cursor: "Cursore", hline: "Linea orizzontale", hray: "Raggio orizzontale", segment: "Trendline", ray: "Raggio",
+             channel: "Canale parallelo", rect: "Rettangolo", fib: "Ritracciamento di Fibonacci", price: "Linea di prezzo",
+             vline: "Linea verticale", text: "Testo (usa il campo Nota in alto)", magnet: "Magnete: aggancia ai prezzi OHLC",
+             lock: "Blocca tutti i disegni", eye: "Mostra/nascondi disegni", del: "Elimina disegno selezionato (Canc)",
+             clear: "Cancella tutti i disegni" },
+  },
+};
+let L = I18N.en;
+// legenda del grafico (apertura, massimo, ...) in italiano
+klinecharts.registerLocale("it-IT", { time: "Data: ", open: "Apertura: ", high: "Massimo: ", low: "Minimo: ",
+  close: "Chiusura: ", volume: "Volume: ", turnover: "Controvalore: ", change: "Variazione: " });
 
 // ------------------------------------------------------------------ Overlay personalizzati
 // Linea orizzontale con etichetta (resistenza / supporto / target): trascinabile
@@ -128,25 +166,25 @@ const ICONS = {
   clear: '<path d="M4 4l16 16M20 4L4 20"/>',
   eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
 };
-const TOOLS = [
-  ["cursor", "Cursore", null],
+const TOOLS = [   // [icona/chiave del testo, overlay di KLineChart o azione]
+  ["cursor", null],
   ["sep"],
-  ["hline", "Linea orizzontale", "horizontalStraightLine"],
-  ["hray", "Raggio orizzontale", "horizontalRayLine"],
-  ["segment", "Trendline", "segment"],
-  ["ray", "Raggio", "rayLine"],
-  ["channel", "Canale parallelo", "parallelStraightLine"],
-  ["rect", "Rettangolo", "rectBox"],
-  ["fib", "Ritracciamento di Fibonacci", "fibonacciLine"],
-  ["price", "Linea di prezzo", "priceLine"],
-  ["vline", "Linea verticale", "verticalStraightLine"],
-  ["text", "Testo (usa il campo Nota in alto)", "simpleAnnotation"],
+  ["hline", "horizontalStraightLine"],
+  ["hray", "horizontalRayLine"],
+  ["segment", "segment"],
+  ["ray", "rayLine"],
+  ["channel", "parallelStraightLine"],
+  ["rect", "rectBox"],
+  ["fib", "fibonacciLine"],
+  ["price", "priceLine"],
+  ["vline", "verticalStraightLine"],
+  ["text", "simpleAnnotation"],
   ["sep"],
-  ["magnet", "Magnete: aggancia ai prezzi OHLC", "_magnet"],
-  ["lock", "Blocca tutti i disegni", "_lock"],
-  ["eye", "Mostra/nascondi disegni", "_hide"],
-  ["del", "Elimina disegno selezionato (Canc)", "_del"],
-  ["clear", "Cancella tutti i disegni", "_clear"],
+  ["magnet", "_magnet"],
+  ["lock", "_lock"],
+  ["eye", "_hide"],
+  ["del", "_del"],
+  ["clear", "_clear"],
 ];
 
 let chart = null, ids = new Set(), selected = null, magnet = false, locked = false, hidden = false, renderedKey = null, args = null;
@@ -155,11 +193,21 @@ const btn = {};
 TOOLS.forEach(t => {
   if (t[0] === "sep") { const d = document.createElement("div"); d.className = "sep"; toolsEl.appendChild(d); return; }
   const b = document.createElement("button");
-  b.title = t[1];
   b.innerHTML = '<svg viewBox="0 0 24 24">' + ICONS[t[0]] + "</svg>";
-  b.onclick = () => onTool(t[2], t[0]);
+  b.onclick = () => onTool(t[1], t[0]);
   toolsEl.appendChild(b); btn[t[0]] = b;
 });
+
+function applyLang(lang, gallery) {
+  L = I18N[lang] || I18N.en;
+  Object.keys(btn).forEach(k => { btn[k].title = L.tools[k] || ""; });
+  const ib = document.getElementById("indBtn"); ib.textContent = L.ind; ib.title = L.indTitle;
+  document.getElementById("note").placeholder = L.notePh;
+  const sd = document.getElementById("saveDraw"), sg = document.getElementById("saveGal");
+  sd.textContent = gallery ? L.saveChanges : L.saveDraw;  sd.title = gallery ? L.saveChangesTitle : L.saveDrawTitle;
+  sg.textContent = gallery ? L.saveNew : L.saveGal;       sg.title = gallery ? L.saveNewTitle : L.saveGalTitle;
+}
+applyLang("en", false);
 
 function setActive(k) { ["cursor","hline","hray","segment","ray","channel","rect","fib","price","vline","text"].forEach(x => btn[x].classList.toggle("on", x === k)); }
 
@@ -183,7 +231,7 @@ function onTool(name, key) {
   setActive(key);
   if (!name) return;
   const o = Object.assign({ name, mode: magnet ? "weak_magnet" : "normal", lock: locked, styles: { line: { color: "#2dd4bf", size: 1.5 } } }, callbacks());
-  if (name === "simpleAnnotation") o.extendData = document.getElementById("note").value || "Nota";
+  if (name === "simpleAnnotation") o.extendData = document.getElementById("note").value || L.noteDefault;
   const id = chart.createOverlay(o);
   if (id) ids.add(id);   // registrato subito: in serialize() salvo solo i disegni completati
 }
@@ -212,18 +260,18 @@ function showMsg(text, color) { const m = document.getElementById("msg"); m.text
 function setDirty(v) { document.getElementById("saveDraw").classList.toggle("dirty", !!v); }
 function newNonce() { return Date.now() + "-" + Math.random().toString(36).slice(2); }
 function send(action, withPng) {
-  if (!chart || !args) { showMsg("Grafico non pronto", "#ef4444"); return; }
+  if (!chart || !args) { showMsg(L.notReady, "#ef4444"); return; }
   try {
     let png = "";
     if (withPng) { try { png = chart.getConvertPictureUrl(true, "png", "#0b1120"); } catch (e) { console.warn("immagine non creata", e); } }
     pendingNonce = newNonce();
     ST.value({ action, nonce: pendingNonce, note: document.getElementById("note").value, drawings: serialize(),
                png, symbol: args.symbol, timeframe: args.timeframe, context: args.context || null });
-    showMsg("Salvataggio…", "#94a3b8");
+    showMsg(L.saving, "#94a3b8");
     clearTimeout(pendingTimer);
-    pendingTimer = setTimeout(() => { if (pendingNonce) showMsg("Nessuna risposta dalla dashboard", "#ef4444"); }, 9000);
+    pendingTimer = setTimeout(() => { if (pendingNonce) showMsg(L.noReply, "#ef4444"); }, 9000);
   } catch (e) {
-    showMsg("Errore: " + e.message, "#ef4444");
+    showMsg(L.error + e.message, "#ef4444");
   }
 }
 // "Salva disegni": i disegni del titolo (in galleria: aggiorna il grafico aperto)
@@ -234,10 +282,10 @@ function checkStatus(st) {
   if (!st || !pendingNonce || st.nonce !== pendingNonce) return;
   pendingNonce = null; clearTimeout(pendingTimer);
   if (st.ok) {
-    showMsg(st.msg || "Salvato");
+    showMsg(st.msg || L.saved);
     if (st.action === "save_drawings") setDirty(false);
     setTimeout(() => showMsg(""), 4000);
-  } else showMsg(st.error || "Errore nel salvataggio", "#ef4444");
+  } else showMsg(st.error || L.saveErr, "#ef4444");
 }
 
 // ------------------------------------------------------------------ Indicatori
@@ -318,13 +366,13 @@ function renderPanel() {
   const sw = c => `<span class="sw" style="background:${c}"></span>`;
   const n = (key, val, w) => `<input type="number" data-k="${key}" value="${val}" min="1" max="400" ${w ? `style="width:${w}px"` : ""}>`;
   const cb = (key, on) => `<input type="checkbox" data-k="${key}" ${on ? "checked" : ""}>`;
-  box.innerHTML = `<div class="h">Indicatori</div>
-    <div class="row"><label>${cb("rsi.on", p.rsi.on)} RSI ${sw(RSI_COLOR)}</label><span class="lbl">periodi</span>${n("rsi.period", p.rsi.period)}</div>
-    ${p.sma.map((s, i) => `<div class="row"><label>${cb(`sma.${i}.on`, s.on)} SMA ${i + 1} ${sw(SMA_COLORS[i])}</label><span class="lbl">periodi</span>${n(`sma.${i}.period`, s.period)}</div>`).join("")}
-    <div class="row"><label>${cb("ema.on", p.ema.on)} EMA ${sw(EMA_COLOR)}</label><span class="lbl">periodi</span>${n("ema.period", p.ema.period)}</div>
-    <div class="row"><label>${cb("boll.on", p.boll.on)} Bollinger</label><span class="lbl">per.</span>${n("boll.period", p.boll.period, 44)}<span class="lbl">dev</span>${n("boll.mult", p.boll.mult, 40)}</div>
-    <div class="row"><label>${cb("macd.on", p.macd.on)} MACD</label><span class="lbl">par.</span>${n("macd.fast", p.macd.fast, 44)}${n("macd.slow", p.macd.slow, 44)}${n("macd.signal", p.macd.signal, 40)}</div>
-    <div class="row"><label>${cb("vol.on", p.vol.on)} Volume</label></div>`;
+  box.innerHTML = `<div class="h">${L.ind}</div>
+    <div class="row"><label>${cb("rsi.on", p.rsi.on)} RSI ${sw(RSI_COLOR)}</label><span class="lbl">${L.periods}</span>${n("rsi.period", p.rsi.period)}</div>
+    ${p.sma.map((s, i) => `<div class="row"><label>${cb(`sma.${i}.on`, s.on)} SMA ${i + 1} ${sw(SMA_COLORS[i])}</label><span class="lbl">${L.periods}</span>${n(`sma.${i}.period`, s.period)}</div>`).join("")}
+    <div class="row"><label>${cb("ema.on", p.ema.on)} EMA ${sw(EMA_COLOR)}</label><span class="lbl">${L.periods}</span>${n("ema.period", p.ema.period)}</div>
+    <div class="row"><label>${cb("boll.on", p.boll.on)} Bollinger</label><span class="lbl">${L.per}</span>${n("boll.period", p.boll.period, 44)}<span class="lbl">${L.dev}</span>${n("boll.mult", p.boll.mult, 40)}</div>
+    <div class="row"><label>${cb("macd.on", p.macd.on)} MACD</label><span class="lbl">${L.par}</span>${n("macd.fast", p.macd.fast, 44)}${n("macd.slow", p.macd.slow, 44)}${n("macd.signal", p.macd.signal, 40)}</div>
+    <div class="row"><label>${cb("vol.on", p.vol.on)} ${L.volume}</label></div>`;
   box.querySelectorAll("input").forEach(inp => inp.addEventListener("change", onPrefInput));
 }
 
@@ -374,7 +422,7 @@ function build(a) {
   if (chart) { klinecharts.dispose(el); ids.clear(); managed = []; levelIds = []; }
   el.style.height = ((a.height || 480) + 28 + 165) + "px";
   chart = klinecharts.init(el, {
-    locale: "en-US",
+    locale: a.lang === "it" ? "it-IT" : "en-US",
     timezone: "UTC",
     customApi: { formatDate: (fmt, ts, format, type) => {
       const iso = new Date(ts).toISOString();
@@ -434,11 +482,8 @@ function build(a) {
   document.getElementById("sym").textContent = a.symbol;
   document.getElementById("sub").textContent = a.subtitle || "";
   document.getElementById("note").value = a.note || "";
-  const gallery = !!a.context;
-  document.getElementById("saveDraw").textContent = gallery ? "Salva modifiche" : "Salva disegni";
-  document.getElementById("saveDraw").title = gallery ? "Aggiorna questo grafico salvato"
-                                                      : "Salva i disegni di questo titolo: riappaiono in ogni suo grafico";
-  document.getElementById("saveGal").textContent = gallery ? "Salva come nuovo" : "Salva in galleria";
+  applyLang(a.lang, !!a.context);
+  if (document.getElementById("ind").classList.contains("show")) renderPanel();
   setDirty(false);
   building = false;
 }

@@ -1,6 +1,7 @@
 """Dashboard web (Streamlit): imposta i parametri, lancia lo scan, guarda i grafici.
 
 Avvio locale:   streamlit run app.py
+Testi dell'interfaccia in inglese e italiano: scanner/i18n.py
 """
 from __future__ import annotations
 
@@ -12,8 +13,9 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from scanner import chart_widget, data, drawings, pricedb, remote, saved, ui, watchlist
+from scanner import chart_widget, data, drawings, i18n, pricedb, remote, saved, ui, watchlist
 from scanner import indicators as ind
+from scanner.i18n import fmt_date, fmt_ts, n_tickers, t
 from scanner.scan import load_user_config, loosest_filters, public_columns, run_setup, save_user_config
 from scanner.storage import GitHubStore, LocalStore, user_folder
 from scanner.setups import CONDITION_LABELS, CONDITIONS, PARAM_SPECS
@@ -23,14 +25,110 @@ st.set_page_config(page_title="PB Technical Screener", page_icon=str(ROOT / "ass
 
 
 # --------------------------------------------------------------------------- #
+# Lingua: inglese di default; la scelta resta nel link (?lang=it) e viene salvata per utente
+# --------------------------------------------------------------------------- #
+if "lang" not in st.session_state:
+    _qp = st.query_params.get("lang")
+    st.session_state["lang"] = _qp if _qp in i18n.LANGS else i18n.DEFAULT
+    st.session_state["_lang_check_store"] = _qp not in i18n.LANGS   # da confrontare con la preferenza salvata
+
+
+def _on_lang_change():
+    st.session_state["lang"] = st.session_state["lang_widget"]
+    st.query_params["lang"] = st.session_state["lang"]
+    st.session_state["_lang_save"] = True
+
+
+def lang_bar() -> None:
+    """Selettore EN / IT in alto a destra."""
+    if st.session_state.get("lang_widget") not in i18n.LANGS:
+        st.session_state["lang_widget"] = st.session_state["lang"]
+    with st.container(key="lang_bar"):
+        st.segmented_control("Language", list(i18n.LANGS), format_func=str.upper, key="lang_widget",
+                             required=True, on_change=_on_lang_change, label_visibility="collapsed",
+                             help=" / ".join(i18n.LANGS.values()))
+
+
+st.html(ui.css())
+
+
+# --------------------------------------------------------------------------- #
+# Modalità: locale (sul proprio PC) oppure online (login Google, dati per utente su GitHub)
+# --------------------------------------------------------------------------- #
+def _secret(section: str, key: str, default=None):
+    try:
+        return st.secrets[section][key]
+    except Exception:
+        return default
+
+
+CLOUD = bool(_secret("cloud", "enabled", False))
+GH_REPO, GH_TOKEN = _secret("github", "repo"), _secret("github", "token")
+ACCESS_FILE = "access.json"
+
+
+def access_emails(store) -> list[str]:
+    try:
+        return json.loads(store.read_text(ACCESS_FILE) or "{}").get("emails", [])
+    except Exception:
+        return []
+
+
+def login_page(message: str = "") -> None:
+    lang_bar()
+    st.html(ui.header())
+    st.html(ui.login_card(message))
+    c = st.columns([1.3, 1, 1.3])[1]
+    if not st.user.is_logged_in:
+        c.button(t("login.google"), type="primary", width="stretch", on_click=st.login, key="btn_login")
+    else:
+        c.button(t("login.logout"), width="stretch", on_click=st.logout, key="btn_logout_login")
+    st.stop()
+
+
+if CLOUD:
+    if not (GH_REPO and GH_TOKEN):
+        st.error(t("err.config"))
+        st.stop()
+    if not st.user.is_logged_in:
+        login_page()
+    EMAIL = (st.user.get("email") or "").strip().lower()
+    ADMINS = {e.strip().lower() for e in _secret("cloud", "admins", [])}
+    IS_ADMIN = EMAIL in ADMINS
+    if "root_store" not in st.session_state:
+        st.session_state["root_store"] = GitHubStore(GH_REPO, GH_TOKEN, _secret("github", "data_branch", "userdata"))
+    ROOT_STORE = st.session_state["root_store"]
+    if not IS_ADMIN and EMAIL not in [e.lower() for e in access_emails(ROOT_STORE)]:
+        login_page(t("login.denied", email=EMAIL))
+    if st.session_state.get("store_email") != EMAIL:
+        st.session_state["store"] = ROOT_STORE.child(user_folder(EMAIL))
+        st.session_state["store_email"] = EMAIL
+    STORE = st.session_state["store"]
+else:
+    EMAIL, IS_ADMIN, ROOT_STORE = None, True, None
+    STORE = LocalStore(ROOT)
+
+# lingua salvata dall'utente (all'apertura) / salvataggio della nuova scelta
+if st.session_state.pop("_lang_check_store", False):
+    _saved_lang = i18n.load_lang(STORE)
+    if _saved_lang and _saved_lang != st.session_state["lang"]:
+        st.session_state["lang"] = st.session_state["lang_widget"] = _saved_lang
+if st.session_state.pop("_lang_save", False):
+    try:
+        i18n.save_lang(STORE, st.session_state["lang"])
+    except Exception:
+        pass
+
+
+# --------------------------------------------------------------------------- #
 # Dati (in cache per non riscaricare a ogni click)
 # --------------------------------------------------------------------------- #
-@st.cache_data(ttl=6 * 3600, show_spinner="Carico l'universo titoli…")
+@st.cache_data(ttl=6 * 3600, show_spinner=t("spin.universe"))
 def get_universe(ucfg_json: str) -> pd.DataFrame:
     return data.load_universe(json.loads(ucfg_json))
 
 
-@st.cache_data(ttl=6 * 3600, show_spinner="Scarico i prezzi storici (può richiedere qualche minuto)…")
+@st.cache_data(ttl=6 * 3600, show_spinner=t("spin.prices"))
 def get_prices(tickers: tuple[str, ...]) -> dict:
     return data.download_prices(list(tickers), period="6y")
 
@@ -48,7 +146,7 @@ def ticker_suggestions(q: str) -> list[tuple[str, str]]:
     # se hai scritto direttamente un ticker (es. RFG.MI), offrilo comunque
     looks_like_ticker = "." in q or q.isupper() or not opts
     if q and " " not in q and len(q) <= 12 and looks_like_ticker and q.upper() not in [o[1] for o in opts]:
-        opts.append((f"Usa «{q.upper()}» come ticker", q.upper()))
+        opts.append((t("search.use_ticker", q=q.upper()), q.upper()))
     return opts
 
 
@@ -95,23 +193,23 @@ def handle_chart_event(val, setup_name: str, chart_id: str | None = None) -> Non
         try:
             st.session_state["chart_prefs"] = drawings.save_prefs(STORE, val.get("prefs") or {})
         except Exception as e:
-            st.toast(f"Preferenze indicatori non salvate: {e}")
+            st.toast(t("chart.prefs_err", e=e))
         return
     try:
         if action == "save_drawings" and chart_id:
             saved.save(STORE, val, setup=setup_name, chart_id=chart_id)
-            msg = "Grafico salvato aggiornato"
+            msg = t("chart.updated")
         elif action == "save_drawings":
             drawings.save(STORE, sym, val.get("drawings", []), val.get("note", ""), val.get("timeframe", "W"))
-            msg = f"Disegni di {sym} salvati"
+            msg = t("chart.drawings_saved", sym=sym)
         else:
             saved.save(STORE, val, setup=setup_name)
-            msg = "Aggiunto a Grafici salvati"
+            msg = t("chart.added_gallery")
         st.session_state["_save_status"] = {"nonce": nonce, "ok": True, "msg": msg, "action": action}
     except Exception as e:
         st.session_state["_save_status"] = {"nonce": nonce, "ok": False, "action": action,
                                             "error": f"{type(e).__name__}: {e}"}
-        st.session_state["_save_error"] = f"Errore nel salvataggio: {type(e).__name__}: {e}"
+        st.session_state["_save_error"] = t("chart.save_err", e=f"{type(e).__name__}: {e}")
     st.rerun()
 
 
@@ -123,17 +221,14 @@ def chart_with_drawings(daily: pd.DataFrame, sym: str, ov, tf: str, key: str) ->
     # la riga di testo c'è sempre: se comparisse solo dopo il salvataggio, il grafico verrebbe ricreato
     if layer:
         draw, note = layer.get("drawings", []), layer.get("note", "")
-        st.caption(f"Disegni di {sym} salvati il {fmt_ts(layer.get('updated_at', ''))}. "
-                   "I prezzi si aggiornano comunque con le nuove sedute.")
+        st.caption(t("chart.cap_layer", sym=sym, ts=fmt_ts(layer.get("updated_at", ""))))
     else:
         prev = saved.list_saved(STORE, sym)
         if prev:
             draw, note = prev[0]["drawings"], prev[0].get("note", "")
-            st.caption(f"Disegni dall'ultimo grafico di {sym} in galleria ({prev[0]['updated_at'][:10]}). "
-                       "«Salva disegni» li associa al titolo.")
+            st.caption(t("chart.cap_gallery", sym=sym, d=fmt_date(prev[0]["updated_at"][:10])))
         else:
-            st.caption("Disegna con gli strumenti a sinistra; «Salva disegni» li associa al titolo, "
-                       "«Indicatori» aggiunge SMA, EMA, Bollinger, MACD.")
+            st.caption(t("chart.cap_hint"))
     val = chart_widget.drawing_chart(daily, sym, ov, tf, drawings=draw, note=note, key=f"chart_{key}",
                                      status=st.session_state.get("_save_status"), prefs=chart_prefs())
     handle_chart_event(val, setup["name"])
@@ -165,22 +260,21 @@ def symbol_name(sym: str) -> str:
 def watch_button(sym: str, name: str = "", price: float | None = None, key: str = "") -> None:
     """Pulsante "Aggiungi alla watchlist" / "Rimuovi dalla watchlist"."""
     if watchlist.contains(STORE, sym):
-        if st.button("In watchlist  ·  Rimuovi", key=f"wl_rm_{key}_{sym}", width="stretch"):
+        if st.button(t("wl.in_remove"), key=f"wl_rm_{key}_{sym}", width="stretch"):
             watchlist.remove(STORE, sym)
-            st.toast(f"{sym} rimosso dalla watchlist")
+            st.toast(t("wl.removed", sym=sym))
             st.rerun()
     else:
-        if st.button("Aggiungi alla watchlist", key=f"wl_add_{key}_{sym}", type="primary", width="stretch"):
+        if st.button(t("wl.add"), key=f"wl_add_{key}_{sym}", type="primary", width="stretch"):
             watchlist.add(STORE, sym, name or symbol_name(sym), price)
-            st.toast(f"{sym} aggiunto alla watchlist")
+            st.toast(t("wl.added", sym=sym))
             st.rerun()
 
 
 def tf_select(key: str, default: str = "W") -> str:
     """Selettore Settimanale / Giornaliero."""
-    labels = {"W": "Settimanale", "D": "Giornaliero"}
-    v = st.segmented_control("Timeframe", ["W", "D"], default=default, format_func=labels.get, key=f"tf_{key}",
-                             label_visibility="collapsed")
+    v = st.segmented_control("Timeframe", ["W", "D"], default=default, format_func=lambda x: t(f"tf.{x}"),
+                             key=f"tf_{key}", label_visibility="collapsed")
     return v or default
 
 
@@ -204,7 +298,7 @@ def chart_toolbar(sym: str, name: str, daily: pd.DataFrame | None, key: str, pri
 
 def param_widget(key: str, spec: dict, value, wkey: str):
     """Controllo generato dalla specifica del parametro (vedi scanner/setups.py)."""
-    label = spec.get("label", key)
+    label = i18n.pick(spec.get("label", key))
     if spec.get("bool"):
         return st.checkbox(label, value=bool(value), key=wkey)
     if spec.get("pct"):
@@ -223,89 +317,6 @@ def money_input(label, value, key):
                            format="%.0f", key=key)
 
 
-MESI = ["gen", "feb", "mar", "apr", "mag", "giu", "lug", "ago", "set", "ott", "nov", "dic"]
-
-
-def fmt_ts(iso: str) -> str:
-    """Data e ora in formato breve, nel fuso italiano."""
-    try:
-        ts = pd.Timestamp(iso)
-        if ts.tzinfo is not None:
-            ts = ts.tz_convert("Europe/Rome")
-        return ts.strftime("%d/%m %H:%M")
-    except Exception:
-        return (iso or "")[:16].replace("T", " ")
-
-
-def fmt_date(iso: str) -> str:
-    try:
-        d = pd.Timestamp(iso)
-        return f"{d.day} {MESI[d.month - 1]} {d.year}"
-    except Exception:
-        return iso
-
-
-# --------------------------------------------------------------------------- #
-# UI
-# --------------------------------------------------------------------------- #
-st.html(ui.css())
-
-
-# --------------------------------------------------------------------------- #
-# Modalità: locale (sul proprio PC) oppure online (login Google, dati per utente su GitHub)
-# --------------------------------------------------------------------------- #
-def _secret(section: str, key: str, default=None):
-    try:
-        return st.secrets[section][key]
-    except Exception:
-        return default
-
-
-CLOUD = bool(_secret("cloud", "enabled", False))
-GH_REPO, GH_TOKEN = _secret("github", "repo"), _secret("github", "token")
-ACCESS_FILE = "access.json"
-
-
-def access_emails(store) -> list[str]:
-    try:
-        return json.loads(store.read_text(ACCESS_FILE) or "{}").get("emails", [])
-    except Exception:
-        return []
-
-
-def login_page(message: str = "") -> None:
-    st.html(ui.header())
-    st.html(ui.login_card(message))
-    c = st.columns([1.3, 1, 1.3])[1]
-    if not st.user.is_logged_in:
-        c.button("Accedi con Google", type="primary", width="stretch", on_click=st.login)
-    else:
-        c.button("Esci", width="stretch", on_click=st.logout)
-    st.stop()
-
-
-if CLOUD:
-    if not (GH_REPO and GH_TOKEN):
-        st.error("Configurazione incompleta: nei secrets manca la sezione [github] con repo e token.")
-        st.stop()
-    if not st.user.is_logged_in:
-        login_page()
-    EMAIL = (st.user.get("email") or "").strip().lower()
-    ADMINS = {e.strip().lower() for e in _secret("cloud", "admins", [])}
-    IS_ADMIN = EMAIL in ADMINS
-    if "root_store" not in st.session_state:
-        st.session_state["root_store"] = GitHubStore(GH_REPO, GH_TOKEN, _secret("github", "data_branch", "userdata"))
-    ROOT_STORE = st.session_state["root_store"]
-    if not IS_ADMIN and EMAIL not in [e.lower() for e in access_emails(ROOT_STORE)]:
-        login_page(f"L'account {EMAIL} non è autorizzato. Chiedi l'accesso all'amministratore.")
-    if st.session_state.get("store_email") != EMAIL:
-        st.session_state["store"] = ROOT_STORE.child(user_folder(EMAIL))
-        st.session_state["store_email"] = EMAIL
-    STORE = st.session_state["store"]
-else:
-    EMAIL, IS_ADMIN, ROOT_STORE = None, True, None
-    STORE = LocalStore(ROOT)
-
 cfg = load_user_config(STORE)
 RESULTS_FILE = "results/latest.json"
 
@@ -313,7 +324,7 @@ RESULTS_FILE = "results/latest.json"
 # --------------------------------------------------------------------------- #
 # Prezzi: database locale (SQLite) oppure file pubblicati da GitHub Actions (online)
 # --------------------------------------------------------------------------- #
-@st.cache_resource(show_spinner="Carico il database prezzi…", max_entries=1)
+@st.cache_resource(show_spinner=t("spin.db"), max_entries=1)
 def db_prices(ver: str):
     return pricedb.load_all_fast()
 
@@ -326,7 +337,7 @@ def cloud_stamp() -> str | None:
         return None
 
 
-@st.cache_resource(show_spinner="Carico i prezzi…", max_entries=1)
+@st.cache_resource(show_spinner=t("spin.cloud"), max_entries=1)
 def cloud_prices(stamp: str):
     folder = ROOT / "data_cache" / "remote"
     meta = remote.fetch(GH_REPO, GH_TOKEN, folder)
@@ -352,7 +363,7 @@ if CLOUD:
 else:
     _old_pkl = data.CACHE_DIR / "prices.pkl"   # cache della versione precedente: la importo una volta
     if _old_pkl.exists() and pricedb.stats()["n_symbols"] == 0:
-        with st.spinner("Importo nel database i prezzi già scaricati…"):
+        with st.spinner(t("spin.import")):
             pricedb.import_pickle(_old_pkl)
         _old_pkl.unlink(missing_ok=True)
     db_stats = pricedb.stats()
@@ -375,18 +386,27 @@ scan_state = st.session_state.get("scan")
 all_rows = pd.concat([df for df in (scan_state or {}).get("results", {}).values() if len(df)], ignore_index=True) \
     if scan_state and any(len(df) for df in scan_state["results"].values()) else pd.DataFrame()
 
-hdr_right = ""
-if prices_meta:
-    hdr_right = fmt_date(prices_meta["last_date"])
-st.html(ui.header(hdr_right, f"scan delle {fmt_ts(scan_state['meta']['run_at'])}" if scan_state else ""))
+
+def rows_text(n_rows: int) -> str:
+    return t("db.rows_m", n=f"{n_rows / 1e6:,.1f}") if n_rows >= 1e6 else t("db.rows", n=f"{n_rows:,}")
+
+
+# --------------------------------------------------------------------------- #
+# Testata e indicatori di sintesi
+# --------------------------------------------------------------------------- #
+lang_bar()
+hdr_right = fmt_date(prices_meta["last_date"]) if prices_meta else ""
+st.html(ui.header(hdr_right, t("hdr.scan_at", ts=fmt_ts(scan_state["meta"]["run_at"])) if scan_state else ""))
 dist = all_rows["dist_to_res"] if "dist_to_res" in all_rows else pd.Series(dtype=float)
 st.html(ui.kpis([
-    ("Prezzi", fmt_date(prices_meta["last_date"]) if prices_meta else "–",
-     f"{prices_meta['n']:,} titoli · aggiornati {fmt_ts(prices_meta['downloaded_at'])}" if prices_meta else "database vuoto", ui.TEAL),
-    ("Segnali", str(len(all_rows)), f"scan delle {fmt_ts(scan_state['meta']['run_at'])}" if scan_state else "nessuno scan eseguito", ui.TEAL),
-    ("Breakout in corso", str(int((dist > 0).sum())), "sopra la resistenza", ui.GREEN),
-    ("Vicini alla resistenza", str(int(((dist >= -0.03) & (dist <= 0)).sum())), "entro il 3% sotto", ui.ORANGE),
-    ("Watchlist", str(len(watchlist.load(STORE))), "titoli seguiti", "#3b82f6"),
+    (t("kpi.prices"), fmt_date(prices_meta["last_date"]) if prices_meta else "–",
+     t("kpi.prices_sub", n=n_tickers(prices_meta["n"]), ts=fmt_ts(prices_meta["downloaded_at"])) if prices_meta
+     else t("kpi.db_empty"), ui.TEAL),
+    (t("kpi.signals"), str(len(all_rows)),
+     t("hdr.scan_at", ts=fmt_ts(scan_state["meta"]["run_at"])) if scan_state else t("kpi.no_scan"), ui.TEAL),
+    (t("kpi.breakouts"), str(int((dist > 0).sum())), t("kpi.breakouts_sub"), ui.GREEN),
+    (t("kpi.near"), str(int(((dist >= -0.03) & (dist <= 0)).sum())), t("kpi.near_sub"), ui.ORANGE),
+    (t("kpi.watch"), str(len(watchlist.load(STORE))), t("kpi.watch_sub"), "#3b82f6"),
 ]))
 
 if st.session_state.get("_save_toast"):
@@ -394,46 +414,51 @@ if st.session_state.get("_save_toast"):
 if st.session_state.get("_save_error"):
     st.error(st.session_state.pop("_save_error"))
 
-_tab_names = ["Scanner", "Watchlist", "Grafico", "Grafici salvati"] + (["Utenti"] if CLOUD and IS_ADMIN else [])
-_tabs = st.tabs(_tab_names)
+_tab_keys = ["scanner", "watchlist", "chart", "saved"] + (["users"] if CLOUD and IS_ADMIN else [])
+_tabs = st.tabs([t(f"tab.{k}") for k in _tab_keys])
 tab_scan, tab_watch, tab_chart, tab_saved = _tabs[:4]
 tab_users = _tabs[4] if len(_tabs) > 4 else None
 
+# --------------------------------------------------------------------------- #
+# Sidebar: modifica dei setup
+# --------------------------------------------------------------------------- #
 with st.sidebar:
     if CLOUD:
-        st.caption(f"Accesso come **{EMAIL}**" + ("  ·  amministratore" if IS_ADMIN else ""))
-        st.button("Esci", on_click=st.logout, width="stretch", key="btn_logout")
-    st.header("Setup")
+        st.caption(t("sb.signed_in", email=EMAIL) + (t("sb.admin") if IS_ADMIN else ""))
+        st.button(t("login.logout"), on_click=st.logout, width="stretch", key="btn_logout")
+    st.header(t("sb.setup"))
     names = [s["name"] for s in cfg["setups"]]
-    idx = st.selectbox("Setup in modifica", range(len(names)), format_func=lambda i: names[i])
+    if st.session_state.get("setup_idx", 0) >= len(names):
+        st.session_state["setup_idx"] = 0
+    idx = st.selectbox(t("sb.editing"), range(len(names)), format_func=lambda i: names[i], key="setup_idx")
     setup = copy.deepcopy(cfg["setups"][idx])
 
-    setup["name"] = st.text_input("Nome", setup["name"])
-    setup["enabled"] = st.toggle("Preselezionato nello scanner", setup.get("enabled", True))
+    setup["name"] = st.text_input(t("sb.name"), setup["name"], key=f"sname_{idx}")
+    setup["enabled"] = st.toggle(t("sb.preselected"), setup.get("enabled", True), key=f"enabled_{idx}")
 
-    st.subheader("Filtri di liquidità")
+    st.subheader(t("sb.liquidity"))
     f = setup.setdefault("filters", {})
-    f["min_market_cap"] = money_input("Market cap minima ($)", f.get("min_market_cap", 0), "mcap")
-    f["min_avg_volume"] = money_input("Volume medio minimo (azioni/giorno)", f.get("min_avg_volume", 0), "vol")
-    f["min_avg_dollar_volume"] = money_input("Controvalore medio minimo ($/giorno)", f.get("min_avg_dollar_volume", 0), "dvol")
-    f["min_price"] = st.number_input("Prezzo minimo ($)", 0.0, 10000.0, float(f.get("min_price", 0)), 1.0)
+    f["min_market_cap"] = money_input(t("sb.mcap"), f.get("min_market_cap", 0), f"mcap_{idx}")
+    f["min_avg_volume"] = money_input(t("sb.vol"), f.get("min_avg_volume", 0), f"vol_{idx}")
+    f["min_avg_dollar_volume"] = money_input(t("sb.dvol"), f.get("min_avg_dollar_volume", 0), f"dvol_{idx}")
+    f["min_price"] = st.number_input(t("sb.price"), 0.0, 10000.0, float(f.get("min_price", 0)), 1.0, key=f"minp_{idx}")
 
-    st.subheader("Condizioni")
+    st.subheader(t("sb.conditions"))
     for ci, c in enumerate(setup.get("conditions", [])):
-        with st.expander(CONDITION_LABELS.get(c["type"], c["type"]), expanded=True):
+        with st.expander(i18n.pick(CONDITION_LABELS.get(c["type"], c["type"])), expanded=True):
             specs = PARAM_SPECS.get(c["type"], {})
             for k, spec in specs.items():
                 default = c.get("params", {}).get(k, spec.get("min", 0))
-                c.setdefault("params", {})[k] = param_widget(k, spec, default, f"{idx}-{ci}-{k}")
-            if st.button("Rimuovi condizione", key=f"rm{ci}"):
+                c.setdefault("params", {})[k] = param_widget(k, spec, default, f"{idx}-{ci}-{c['type']}-{k}")
+            if st.button(t("sb.remove_cond"), key=f"rm{ci}"):
                 setup["conditions"].pop(ci)
                 cfg["setups"][idx] = setup
                 save_user_config(STORE, cfg)
                 st.rerun()
 
-    new_c = st.selectbox("Aggiungi condizione", [None] + list(CONDITIONS),
-                         format_func=lambda x: "Seleziona…" if x is None else CONDITION_LABELS.get(x, x))
-    if new_c and st.button("Aggiungi condizione", key="add_cond"):
+    new_c = st.selectbox(t("sb.add_cond"), [None] + list(CONDITIONS), key="new_cond",
+                         format_func=lambda x: t("sb.select") if x is None else i18n.pick(CONDITION_LABELS.get(x, x)))
+    if new_c and st.button(t("sb.add_cond"), key="add_cond"):
         defaults = {k: (False if s.get("bool") else s.get("min", 0)) for k, s in PARAM_SPECS[new_c].items()}
         setup.setdefault("conditions", []).append({"type": new_c, "params": defaults})
         cfg["setups"][idx] = setup
@@ -442,19 +467,19 @@ with st.sidebar:
 
     st.divider()
     c1, c2 = st.columns(2)
-    if c1.button("Salva", type="primary", width="stretch"):
+    if c1.button(t("sb.save"), type="primary", width="stretch", key="btn_save_setup"):
         cfg["setups"][idx] = setup
         save_user_config(STORE, cfg)
-        st.success("Setup salvato.")
-    if c2.button("Duplica", width="stretch"):
+        st.success(t("sb.saved"))
+    if c2.button(t("sb.duplicate"), width="stretch", key="btn_dup_setup"):
         dup = copy.deepcopy(setup)
-        dup["name"] += " (copia)"
+        dup["name"] += t("sb.copy")
         cfg["setups"].append(dup)
         save_user_config(STORE, cfg)
         st.rerun()
-    st.download_button("Scarica setups.yaml", yaml.safe_dump({**cfg, "setups": [setup if i == idx else s for i, s in enumerate(cfg["setups"])]},
-                                                              sort_keys=False, allow_unicode=True), "setups.yaml",
-                       width="stretch")
+    st.download_button(t("sb.download"), yaml.safe_dump({**cfg, "setups": [setup if i == idx else s for i, s in enumerate(cfg["setups"])]},
+                                                         sort_keys=False, allow_unicode=True), "setups.yaml",
+                       width="stretch", key="btn_dl_setups")
 
 # setup disponibili per lo scanner: quelli salvati, con le modifiche in corso per quello aperto a sinistra
 setups_now = [setup if i == idx else s for i, s in enumerate(cfg["setups"])]
@@ -464,17 +489,17 @@ setups_by_name = {s["name"]: s for s in setups_now}
 def show_results(res: pd.DataFrame, prices: dict | None, key: str, res_setup: dict):
     """Tabella cliccabile: selezionando una riga, il grafico sotto mostra quel titolo."""
     if res.empty:
-        st.info("Nessun titolo soddisfa i criteri di questo setup.")
+        st.info(t("res.none"))
         return
     view, styled = ui.pretty(public_columns(res))
-    st.caption("Clicca su una riga per aprirne il grafico.")
+    st.caption(t("res.click"))
     i = clickable_table(view, styled, key)
     row = res.iloc[i]
     sym = row["symbol"]
     daily = prices[sym] if prices and sym in prices else get_one(sym)
     tf = chart_toolbar(sym, row.get("name", ""), daily, key, row.get("close"))
     if daily is None or daily.empty:
-        st.warning(f"Nessun dato per {sym}.")
+        st.warning(t("res.no_data", sym=sym))
         return
     ov = row.get("_overlay") if "_overlay" in res else None
     if ov is None or (isinstance(ov, float) and pd.isna(ov)):
@@ -482,108 +507,103 @@ def show_results(res: pd.DataFrame, prices: dict | None, key: str, res_setup: di
     chart_with_drawings(daily, sym, ov, tf, key)
 
 
+# --------------------------------------------------------------------------- #
+# Scheda Scanner: 1. database prezzi  ·  2. esecuzione dei setup  ·  3. risultati
+# --------------------------------------------------------------------------- #
 with tab_scan:
-    # ------------------------------------------------------------------ 1. prezzi
-    st.html(ui.section("1  ·  Database prezzi"))
+    st.html(ui.section(t("sec.db")))
 
     def run_update(add_new: bool = True, new_limit: int = 0, rebuild: bool = False):
         """Aggiorna (o crea) il database: solo le sedute mancanti per i titoli già presenti,
         storico completo per quelli nuovi."""
-        with st.status("Aggiorno il database prezzi…", expanded=True) as status:
+        with st.status(t("db.updating"), expanded=True) as status:
             if rebuild:
                 pricedb.reset()
-            st.write("Elenco titoli e market cap…")
+            st.write(t("db.universe"))
             univ = data.load_universe(cfg.get("universe", {}))
             univ = data.prefilter_universe(univ, loosest_filters(cfg["setups"]))
             followed = [w["symbol"] for w in watchlist.load(STORE)] + [g["symbol"] for g in saved.list_saved(STORE)] + \
                 [json.loads(f.read_text(encoding="utf-8")).get("symbol", "") for f in (ROOT / "drawings").glob("*.json")]
-            tickers = univ["symbol"].tolist() + [t for t in followed if t]
-            st.write(f"{len(tickers):,} titoli da seguire (filtri di liquidità dei setup + watchlist, grafici salvati e disegni).")
+            tickers = univ["symbol"].tolist() + [s for s in followed if s]
+            st.write(t("db.followed", n=f"{len(tickers):,}"))
             bar = st.progress(0.0)
             summary = pricedb.update(
                 tickers, univ, add_new=add_new, new_limit=new_limit, log=st.write,
-                progress=lambda d, t, fase: bar.progress(min(d / max(t, 1), 1.0), text=f"{fase}: {d:,} / {t:,}"))
-            parts = [f"{summary['updated']:,} aggiornati"]
+                progress=lambda d, tot, fase: bar.progress(min(d / max(tot, 1), 1.0), text=f"{fase}: {d:,} / {tot:,}"))
+            parts = [t("db.updated_n", n=f"{summary['updated']:,}")]
             if summary["new"]:
-                parts.append(f"{summary['new']:,} nuovi")
+                parts.append(t("db.new_n", n=f"{summary['new']:,}"))
             if summary["refreshed"]:
-                parts.append(f"{summary['refreshed']:,} riscaricati per split/dividendi")
+                parts.append(t("db.refreshed_n", n=f"{summary['refreshed']:,}"))
             if summary["failed"]:
-                parts.append(f"{summary['failed']:,} non disponibili")
-            status.update(label=f"Database aggiornato in {summary['seconds']:.0f} s: " + ", ".join(parts), state="complete")
+                parts.append(t("db.failed_n", n=f"{summary['failed']:,}"))
+            status.update(label=t("db.done", s=f"{summary['seconds']:.0f}", parts=", ".join(parts)), state="complete")
         db_prices.clear()
         st.rerun()
 
     if CLOUD:
         if not PRICES:
-            st.info("Il database prezzi online non è ancora disponibile: viene creato dal primo avvio del workflow "
-                    "«Aggiorna prezzi» su GitHub (20–30 minuti).")
+            st.info(t("db.cloud_missing"))
         else:
-            n_rows = db_stats["n_rows"]
-            rows_txt = f"{n_rows / 1e6:,.1f} mln di sedute" if n_rows >= 1e6 else f"{n_rows:,} sedute"
-            st.caption(f"{db_stats['n_symbols']:,} titoli  ·  {rows_txt}  ·  ultima seduta {fmt_date(db_stats['last_date'])}  ·  "
-                       f"aggiornato il {fmt_ts(db_stats['updated_at'] or '')}  ·  aggiornamento automatico ogni sera "
-                       "(lun–ven) dopo la chiusura USA")
+            st.caption(t("db.cloud_stats", n=f"{db_stats['n_symbols']:,}", rows=rows_text(db_stats["n_rows"]),
+                         last=fmt_date(db_stats["last_date"]), ts=fmt_ts(db_stats["updated_at"] or "")))
         if IS_ADMIN:
             a1, a2 = st.columns([4, 1.2], vertical_alignment="center")
             run_info = cloud_last_run()
             if run_info:
-                stato = {"completed": {"success": "completato", "failure": "fallito", "cancelled": "annullato"}
-                         .get(run_info["conclusion"], run_info["conclusion"] or "terminato"),
-                         "in_progress": "in corso", "queued": "in coda"}.get(run_info["status"], run_info["status"])
-                a1.caption(f"Ultimo aggiornamento automatico: {stato}, avviato il {fmt_ts(run_info['started'])}  ·  "
-                           f"[dettagli su GitHub]({run_info['url']})")
-            if a2.button("Aggiorna ora", width="stretch", key="btn_dispatch",
-                         help="Avvia subito l'aggiornamento su GitHub (visibile solo all'amministratore)"):
+                if run_info["status"] == "completed":
+                    stato = t({"success": "run.completed", "failure": "run.failed", "cancelled": "run.cancelled"}
+                              .get(run_info["conclusion"], "run.finished"))
+                elif run_info["status"] in ("in_progress", "queued"):
+                    stato = t(f"run.{run_info['status']}")
+                else:
+                    stato = run_info["status"]
+                a1.caption(t("run.info", state=stato, ts=fmt_ts(run_info["started"]), url=run_info["url"]))
+            if a2.button(t("run.now"), width="stretch", key="btn_dispatch", help=t("run.now_help")):
                 try:
                     remote.dispatch_update(GH_REPO, GH_TOKEN)
                     cloud_last_run.clear()
                     cloud_stamp.clear()
-                    st.toast("Aggiornamento avviato su GitHub: i nuovi prezzi arrivano in qualche minuto.")
+                    st.toast(t("run.started"))
                 except Exception as e:
-                    st.error(f"Non riesco ad avviare l'aggiornamento: {e}")
+                    st.error(t("run.err", e=e))
     elif not db_stats["n_symbols"]:
-        st.caption("Il database è vuoto. Il primo scarico prende 6 anni di storico per tutti i titoli che passano "
-                   "i filtri di liquidità dei tuoi setup (10–20 minuti). Dopo basterà aggiornarlo: solo le sedute nuove.")
+        st.caption(t("db.empty"))
         p1, p2 = st.columns([4, 1.2], vertical_alignment="bottom")
-        limit = p1.slider("Numero massimo di titoli (0 = tutti; per una prova veloce prova 300)", 0, 3000, 0, 100)
-        if p2.button("Crea database", type="primary", width="stretch", key="btn_build"):
+        limit = p1.slider(t("db.limit"), 0, 3000, 0, 100, key="db_limit")
+        if p2.button(t("db.create"), type="primary", width="stretch", key="btn_build"):
             run_update(new_limit=limit)
     else:
         p1, p2 = st.columns([4, 1.2], vertical_alignment="center")
-        n_rows = db_stats["n_rows"]
-        rows_txt = f"{n_rows / 1e6:,.1f} mln di sedute" if n_rows >= 1e6 else f"{n_rows:,} sedute"
-        p1.caption(f"{db_stats['n_symbols']:,} titoli  ·  {rows_txt}  ·  "
-                   f"{max(db_stats['size_mb'], 0.1):,.0f} MB  ·  ultima seduta {fmt_date(db_stats['last_date'])}  ·  "
-                   f"aggiornato il {fmt_ts(db_stats['updated_at'] or '')}")
-        if p2.button("Aggiorna", type="primary", width="stretch", key="btn_update",
-                     help="Scarica solo le sedute mancanti e aggiunge i titoli nuovi che rientrano nei filtri"):
+        p1.caption(t("db.local_stats", n=f"{db_stats['n_symbols']:,}", rows=rows_text(db_stats["n_rows"]),
+                     mb=f"{max(db_stats['size_mb'], 0.1):,.0f}", last=fmt_date(db_stats["last_date"]),
+                     ts=fmt_ts(db_stats["updated_at"] or "")))
+        if p2.button(t("db.update"), type="primary", width="stretch", key="btn_update", help=t("db.update_help")):
             run_update()
-        with st.expander("Opzioni database"):
+        with st.expander(t("db.options")):
             o1, o2 = st.columns(2)
-            add_new = o1.toggle("Aggiungi i titoli nuovi che rientrano nei filtri", True)
-            new_limit = o1.number_input("Numero massimo di titoli nuovi per aggiornamento (0 = tutti)", 0, 5000, 0, 100)
-            if o1.button("Aggiorna con queste opzioni"):
+            add_new = o1.toggle(t("db.add_new"), True, key="db_add_new")
+            new_limit = o1.number_input(t("db.new_limit"), 0, 5000, 0, 100, key="db_new_limit")
+            if o1.button(t("db.update_opts"), key="btn_update_opts"):
                 run_update(add_new=add_new, new_limit=int(new_limit))
-            o2.caption("Ricostruire cancella il database e riscarica tutto lo storico (10–20 minuti). "
-                       "Di norma non serve: split e dividendi vengono gestiti in automatico.")
-            with o2.popover("Ricostruisci da zero"):
-                st.write("Cancellare il database e riscaricare tutto?")
-                if st.button("Conferma", type="primary", key="btn_rebuild"):
+            o2.caption(t("db.rebuild_note"))
+            with o2.popover(t("db.rebuild")):
+                st.write(t("db.rebuild_q"))
+                if st.button(t("db.confirm"), type="primary", key="btn_rebuild"):
                     run_update(rebuild=True)
 
     # ------------------------------------------------------------------ 2. setup
-    st.html(ui.section("2  ·  Esegui i setup salvati"))
+    st.html(ui.section(t("sec.run")))
     r1, r2 = st.columns([4, 1.2], vertical_alignment="bottom")
     default_sel = [s["name"] for s in setups_now if s.get("enabled", True)] or [setups_now[0]["name"]]
-    chosen = r1.multiselect("Setup da eseguire", list(setups_by_name), default=default_sel, key="run_setups")
-    run = r2.button("Esegui scanner", type="primary", width="stretch", disabled=not (prices_meta and chosen), key="btn_run")
-    st.caption("Per il setup aperto nel pannello a sinistra vengono usati i parametri mostrati, anche se non ancora salvati.")
+    chosen = r1.multiselect(t("run.setups"), list(setups_by_name), default=default_sel, key="run_setups")
+    run = r2.button(t("run.btn"), type="primary", width="stretch", disabled=not (prices_meta and chosen), key="btn_run")
+    st.caption(t("run.note"))
     if run:
         prices = PRICES
         univ = UNIVERSE
         results = {}
-        with st.spinner("Eseguo i setup…"):
+        with st.spinner(t("run.spinner")):
             for name in chosen:
                 results[name] = run_setup(setups_by_name[name], prices, univ)
         meta = {"run_at": pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds"), "date": prices_meta["last_date"]}
@@ -593,65 +613,70 @@ with tab_scan:
                                                                           for k, v in results.items()}}, default=str),
                              "Ultimo scan")
         except Exception as e:
-            st.warning(f"Risultati non salvati: {e}")
+            st.warning(t("run.not_saved", e=e))
         st.rerun()
 
     # ------------------------------------------------------------------ 3. risultati
     if scan_state:
-        st.html(ui.section(f"3  ·  Risultati  ·  scan delle {fmt_ts(scan_state['meta']['run_at'])}  ·  "
-                           f"prezzi al {fmt_date(scan_state['meta'].get('date', ''))}"))
+        st.html(ui.section(t("sec.results", ts=fmt_ts(scan_state["meta"]["run_at"]),
+                             d=fmt_date(scan_state["meta"].get("date", "")))))
         prices = PRICES
         for name, res in scan_state["results"].items():
-            st.html(ui.section(f"{name}  ·  {len(res)} titoli"))
+            st.html(ui.section(t("sec.setup_n", name=name, n=n_tickers(len(res)))))
             show_results(res, prices, f"scan_{name}", setups_by_name.get(name, setup))
 
+# --------------------------------------------------------------------------- #
+# Scheda Grafico: ricerca per nome o ticker
+# --------------------------------------------------------------------------- #
 with tab_chart:
     try:
         from streamlit_searchbox import st_searchbox
 
-        t = st_searchbox(ticker_suggestions, placeholder="Cerca per nome o ticker (es. Racing Force, Ferrari, AAPL)",
-                         label="Cerca titolo", key="ticker_search", debounce=300, default="AAPL")
+        tk = st_searchbox(ticker_suggestions, placeholder=t("ch.search_ph"),
+                          label=t("ch.search_label"), key="ticker_search", debounce=300, default="AAPL")
     except ImportError:  # componente non installato: ricerca in due passi
-        q = st.text_input("Cerca per nome o ticker", "AAPL")
+        q = st.text_input(t("ch.search_simple"), "AAPL", key="ticker_q")
         opts = ticker_suggestions(q)
-        t = st.selectbox("Risultati", opts, format_func=lambda o: o[0])[1] if opts else None
-    t = (t or "").strip().upper()
-    if t:
-        daily = PRICES.get(t)
+        tk = st.selectbox(t("ch.results"), opts, format_func=lambda o: o[0], key="ticker_pick")[1] if opts else None
+    tk = (tk or "").strip().upper()
+    if tk:
+        daily = PRICES.get(tk)
         if daily is None or daily.empty:
-            daily = get_one(t)
+            daily = get_one(tk)
         if daily is None or daily.empty:
-            st.warning("Nessun dato per questo ticker.")
+            st.warning(t("ch.no_data"))
         else:
             ch = compute_overlay(daily, setup)
-            tf1 = chart_toolbar(t, symbol_name(t), daily, "single")
+            tf1 = chart_toolbar(tk, symbol_name(tk), daily, "single")
             if isinstance(ch, ind.Base):
-                st.caption(f"Base laterale da {ch.weeks} settimane (dal {fmt_date(str(ch.start.date()))})  ·  resistenza "
-                           f"{ch.resistance:.2f} ({ch.dist_to_res:+.1%})  ·  supporto {ch.support:.2f}  ·  profondità "
-                           f"{ch.depth_pct:.0%}  ·  test res./sup. {ch.res_touches}/{ch.sup_touches}  ·  target {ch.target:.2f}")
+                st.caption(t("ch.base", w=ch.weeks, since=fmt_date(str(ch.start.date())), res=f"{ch.resistance:.2f}",
+                             dist=f"{ch.dist_to_res:+.1%}", sup=f"{ch.support:.2f}", depth=f"{ch.depth_pct:.0%}",
+                             rt=ch.res_touches, stt=ch.sup_touches, tgt=f"{ch.target:.2f}"))
             elif ch is not None:
-                st.caption(f"Canale da {ch.weeks} settimane  ·  pendenza {ch.slope_annual:+.0%}/anno  ·  "
-                           f"ampiezza {ch.width_pct:.0%}  ·  posizione {ch.position:.2f}")
+                st.caption(t("ch.channel", w=ch.weeks, slope=f"{ch.slope_annual:+.0%}", width=f"{ch.width_pct:.0%}",
+                             pos=f"{ch.position:.2f}"))
             else:
-                st.caption("Nessuna base o canale valido con i parametri del setup selezionato.")
-            chart_with_drawings(daily, t, ch, tf1, "single")
+                st.caption(t("ch.none"))
+            chart_with_drawings(daily, tk, ch, tf1, "single")
 
+# --------------------------------------------------------------------------- #
+# Scheda Grafici salvati
+# --------------------------------------------------------------------------- #
 with tab_saved:
     items = saved.list_saved(STORE)
     open_id = st.session_state.get("open_saved")
     item = saved.get(STORE, open_id) if open_id else None
     if item:
-        if st.button("Torna alla galleria"):
+        if st.button(t("sv.back"), key="btn_back_gallery"):
             st.session_state.pop("open_saved", None)
             st.rerun()
         daily = PRICES.get(item["symbol"])
         if daily is None or daily.empty:
             daily = get_one(item["symbol"])
         tf_s = chart_toolbar(item["symbol"], item.get("note", ""), daily, "saved", tf_default=item.get("timeframe", "W"))
-        st.caption(f"Disegni salvati il {item['updated_at'].replace('T', ' ')[:16]}  ·  prezzi aggiornati all'ultima seduta  ·  "
-                   "«Salva modifiche» aggiorna questo grafico, «Salva come nuovo» ne crea un altro")
+        st.caption(t("sv.cap", ts=fmt_ts(item["updated_at"])))
         if daily is None or daily.empty:
-            st.warning("Nessun dato per questo ticker.")
+            st.warning(t("ch.no_data"))
         else:
             val = chart_widget.drawing_chart(daily, item["symbol"], None, tf_s, drawings=item["drawings"],
                                              note=item.get("note", ""), context=item["id"], key="chart_saved",
@@ -660,60 +685,63 @@ with tab_saved:
         st.divider()
 
     if not items:
-        st.info("Nessun grafico salvato. Apri un grafico, disegna e premi «Salva grafico» in alto a destra del grafico.")
+        st.info(t("sv.empty"))
     else:
-        flt = st.text_input("Filtra per ticker o nota", key="flt_saved", placeholder="Filtra per ticker o nota",
+        flt = st.text_input(t("sv.filter"), key="flt_saved", placeholder=t("sv.filter"),
                             label_visibility="collapsed").strip().lower()
         if flt:
             items = [i for i in items if flt in i["symbol"].lower() or flt in (i.get("note") or "").lower()]
-        st.html(ui.section(f"Grafici salvati  ·  {len(items)}"))
+        st.html(ui.section(t("sv.section", n=len(items))))
         cols = st.columns(3)
         for n, it in enumerate(items):
             with cols[n % 3].container(border=True):
                 png = saved.png_bytes(STORE, it["id"])
                 if png:
                     st.image(png, width="stretch")
-                tf_lbl = "Settimanale" if it.get("timeframe", "W") == "W" else "Giornaliero"
+                tf_lbl = t(f"tf.{it.get('timeframe', 'W')}")
                 st.html(ui.ticker_head(it["symbol"], f"{tf_lbl}  ·  {fmt_date(it['updated_at'][:10])}"))
                 if it.get("note"):
                     st.write(it["note"])
                 if it.get("setup"):
                     st.caption(it["setup"])
                 b1, b2 = st.columns(2)
-                if b1.button("Apri", key=f"open_{it['id']}", width="stretch"):
+                if b1.button(t("sv.open"), key=f"open_{it['id']}", width="stretch"):
                     st.session_state["open_saved"] = it["id"]
                     st.rerun()
-                with b2.popover("Elimina", width="stretch"):
-                    st.write(f"Eliminare il grafico di {it['symbol']}?")
-                    if st.button("Conferma eliminazione", key=f"del_{it['id']}", type="primary"):
+                with b2.popover(t("sv.delete"), width="stretch"):
+                    st.write(t("sv.delete_q", sym=it["symbol"]))
+                    if st.button(t("sv.delete_ok"), key=f"del_{it['id']}", type="primary"):
                         saved.delete(STORE, it["id"])
                         if st.session_state.get("open_saved") == it["id"]:
                             st.session_state.pop("open_saved", None)
                         st.rerun()
 
+# --------------------------------------------------------------------------- #
+# Scheda Watchlist
+# --------------------------------------------------------------------------- #
 with tab_watch:
     a1, a2 = st.columns([5, 1], vertical_alignment="bottom")
     with a1:
         try:
             from streamlit_searchbox import st_searchbox
 
-            new_sym = st_searchbox(ticker_suggestions, placeholder="Cerca per nome o ticker da aggiungere",
-                                   label="Aggiungi un titolo", key="wl_search", debounce=300)
+            new_sym = st_searchbox(ticker_suggestions, placeholder=t("wl.search_ph"),
+                                   label=t("wl.search_label"), key="wl_search", debounce=300)
         except ImportError:
-            new_sym = st.text_input("Aggiungi un titolo (ticker)", key="wl_text")
+            new_sym = st.text_input(t("wl.text_label"), key="wl_text")
     with a2:
-        if st.button("Aggiungi", width="stretch", disabled=not new_sym, key="wl_add_btn", type="primary"):
+        if st.button(t("wl.add_btn"), width="stretch", disabled=not new_sym, key="wl_add_btn", type="primary"):
             sym_new = new_sym.strip().upper()
             if watchlist.contains(STORE, sym_new):
-                st.toast(f"{sym_new} è già in watchlist")
+                st.toast(t("wl.already", sym=sym_new))
             else:
                 watchlist.add(STORE, sym_new, symbol_name(sym_new))
-                st.toast(f"{sym_new} aggiunto alla watchlist")
+                st.toast(t("wl.added", sym=sym_new))
                 st.rerun()
 
     items = watchlist.load(STORE)
     if not items:
-        st.info("La watchlist è vuota. Aggiungi titoli da qui, dai risultati o dalla scheda «Grafico».")
+        st.info(t("wl.empty"))
     else:
         have = PRICES
         missing = tuple(i["symbol"] for i in items if i["symbol"] not in have)
@@ -741,10 +769,9 @@ with tab_watch:
                         r["base_weeks"], r["dist_to_res"] = b.weeks, b.dist_to_res
             rows.append(r)
         wl = pd.DataFrame(rows)
-        st.html(ui.section(f"Watchlist  ·  {len(wl)} titoli"))
+        st.html(ui.section(t("wl.section", n=n_tickers(len(wl)))))
         view, styled = ui.pretty(wl)
-        st.caption("Clicca su una riga per aprirne il grafico. Base e distanza dalla resistenza usano i parametri "
-                   "del setup selezionato.")
+        st.caption(t("wl.click"))
         i = clickable_table(view, styled, "watch")
         r = wl.iloc[i]
         sym = r["symbol"]
@@ -754,42 +781,44 @@ with tab_watch:
         tfw = chart_toolbar(sym, r["name"], d, "watch")
         n1, n2 = st.columns([5, 1], vertical_alignment="center")
         with n1:
-            note_new = st.text_input("Nota", value=r["note"], key=f"wl_note_{sym}", label_visibility="collapsed",
-                                     placeholder="Nota su questo titolo (Invio per salvare)")
+            note_new = st.text_input(t("wl.note"), value=r["note"], key=f"wl_note_{sym}", label_visibility="collapsed",
+                                     placeholder=t("wl.note_ph"))
             if note_new != r["note"]:
                 watchlist.set_note(STORE, sym, note_new)
                 st.rerun()
         if d is None or d.empty:
-            st.warning(f"Nessun dato per {sym}.")
+            st.warning(t("res.no_data", sym=sym))
         else:
             chart_with_drawings(d, sym, compute_overlay(d, setup), tfw, "watch")
 
+# --------------------------------------------------------------------------- #
+# Scheda Utenti (solo amministratore, online)
+# --------------------------------------------------------------------------- #
 if tab_users is not None:
     with tab_users:
-        st.html(ui.section("Utenti autorizzati"))
-        st.caption("Chi è in questa lista può entrare con il proprio account Google. Dopo averlo aggiunto, "
-                   "mandagli il link dell'app. Ogni utente ha setup, watchlist e grafici salvati propri.")
+        st.html(ui.section(t("us.section")))
+        st.caption(t("us.cap"))
         emails = access_emails(ROOT_STORE)
         u1, u2 = st.columns([4, 1], vertical_alignment="bottom")
-        new_email = u1.text_input("Email da autorizzare", placeholder="nome@gmail.com", key="new_email")
-        if u2.button("Autorizza", type="primary", width="stretch", key="btn_add_user"):
+        new_email = u1.text_input(t("us.email"), placeholder="name@gmail.com", key="new_email")
+        if u2.button(t("us.authorize"), type="primary", width="stretch", key="btn_add_user"):
             e = new_email.strip().lower()
             if "@" not in e:
-                st.warning("Inserisci un indirizzo email valido.")
+                st.warning(t("us.invalid"))
             elif e in emails:
-                st.toast(f"{e} è già autorizzato")
+                st.toast(t("us.already", e=e))
             else:
-                ROOT_STORE.write_text(ACCESS_FILE, json.dumps({"emails": emails + [e]}, indent=1), f"Accesso: aggiunge utente")
-                st.toast(f"{e} autorizzato")
+                ROOT_STORE.write_text(ACCESS_FILE, json.dumps({"emails": emails + [e]}, indent=1), "Accesso: aggiunge utente")
+                st.toast(t("us.added", e=e))
                 st.rerun()
         if emails:
             for e in emails:
                 c1, c2 = st.columns([4, 1], vertical_alignment="center")
                 c1.text(e)
-                if c2.button("Rimuovi", key=f"rm_user_{e}", width="stretch"):
+                if c2.button(t("us.remove"), key=f"rm_user_{e}", width="stretch"):
                     ROOT_STORE.write_text(ACCESS_FILE, json.dumps({"emails": [x for x in emails if x != e]}, indent=1),
                                           "Accesso: rimuove utente")
                     st.rerun()
         else:
-            st.info("Nessun utente autorizzato oltre agli amministratori.")
-        st.caption("Amministratori (impostati nei secrets dell'app): " + ", ".join(sorted(ADMINS)))
+            st.info(t("us.none"))
+        st.caption(t("us.admins") + ", ".join(sorted(ADMINS)))

@@ -14,6 +14,8 @@ from pathlib import Path
 
 import pandas as pd
 
+from .i18n import t as _tr   # (t è usato come variabile nei cicli)
+
 DB_PATH = Path(__file__).resolve().parent.parent / "data_cache" / "prices.db"
 COLS = ["Open", "High", "Low", "Close", "Volume"]
 FULL_PERIOD = "6y"
@@ -250,10 +252,10 @@ def update(tickers: list[str], universe: pd.DataFrame | None = None, *, add_new:
             con.commit()
             done += len(batch)
             if progress:
-                progress(done, total, "Aggiorno le ultime sedute")
+                progress(done, total, _tr("db.phase_recent"))
             time.sleep(pause)
         if to_refresh:
-            log(f"{len(to_refresh)} titoli con storico rettificato (split/dividendi): li riscarico per intero.")
+            log(_tr("db.refresh_log", n=len(to_refresh)))
 
         # ---- 2. storico completo per titoli nuovi e rettificati
         full = new + to_refresh
@@ -271,7 +273,7 @@ def update(tickers: list[str], universe: pd.DataFrame | None = None, *, add_new:
             con.commit()
             done += len(batch)
             if progress:
-                progress(done, total, "Scarico lo storico completo")
+                progress(done, total, _tr("db.phase_full"))
             time.sleep(pause)
 
         # ---- 3. pulizia e riepilogo

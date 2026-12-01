@@ -5,6 +5,8 @@ import html
 
 import pandas as pd
 
+from .i18n import get_lang, t
+
 # Palette (coerente con .streamlit/config.toml e con il grafico)
 BG, PANEL, BORDER = "#0b1120", "#131c2e", "#1f2a3d"
 TEXT, MUTED = "#e2e8f0", "#94a3b8"
@@ -15,6 +17,9 @@ CSS = f"""
 /* layout */
 .block-container {{ padding-top: 1.4rem; padding-bottom: 2rem; max-width: 1500px; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
+/* selettore della lingua, in alto a destra */
+.st-key-lang_bar {{ align-items: flex-end; margin: -10px 0 -6px; }}
+.st-key-lang_bar button p {{ font-size: .72rem; font-weight: 700; letter-spacing: .08em; }}
 /* intestazione */
 .app-header {{ display:flex; justify-content:space-between; align-items:center; gap: 28px; flex-wrap: wrap;
   padding: 4px 0 18px; border-bottom: 1px solid {BORDER}; margin-bottom: 14px; }}
@@ -104,17 +109,16 @@ QUOTE_AUTHOR = "Stanley Druckenmiller, 2009"
 
 
 def header(date_text: str = "", generated: str = "") -> str:
-    """Testata: logo PB Technical Screener + citazione di Druckenmiller."""
-    info = ""
+    """Testata: logo PB Technical Screener + citazione di Druckenmiller (in originale, in inglese)."""
     if date_text:
-        info = f'Prezzi al <b>{html.escape(date_text)}</b>' + (f"  ·  {html.escape(generated)}" if generated else "")
+        info = f'{t("hdr.prices_at")} <b>{html.escape(date_text)}</b>' + (f"  ·  {html.escape(generated)}" if generated else "")
     else:
-        info = "Basi laterali e breakout · dati Yahoo Finance"
+        info = html.escape(t("hdr.tagline"))
     return (
         '<div class="app-header">'
         f'<div class="brand">{_img(LOGO_SVG, 58, 50)}<div><div class="brand-name">PB TECHNICAL <span>SCREENER</span></div>'
         f'<div class="brand-info">{info}</div></div></div>'
-        f'<figure class="quote">{_img(QUOTE_SVG, 120, 58, "Grafico in calo sotto la resistenza")}<div><blockquote>\u201c{html.escape(QUOTE_TEXT)}\u201d</blockquote>'
+        f'<figure class="quote">{_img(QUOTE_SVG, 120, 58, t("hdr.alt"))}<div><blockquote>\u201c{html.escape(QUOTE_TEXT)}\u201d</blockquote>'
         f'<figcaption>\u2014 {html.escape(QUOTE_AUTHOR)}</figcaption></div></figure>'
         "</div>"
     )
@@ -122,9 +126,8 @@ def header(date_text: str = "", generated: str = "") -> str:
 
 def login_card(message: str = "") -> str:
     msg = f'<div class="login-msg">{html.escape(message)}</div>' if message else ""
-    return (f'<div class="login-card"><div class="login-title">Accesso riservato</div>'
-            f'<div class="login-text">Lo scanner è disponibile solo agli utenti autorizzati. '
-            f'Accedi con il tuo account Google.</div>{msg}</div>')
+    return (f'<div class="login-card"><div class="login-title">{html.escape(t("login.title"))}</div>'
+            f'<div class="login-text">{html.escape(t("login.text"))}</div>{msg}</div>')
 
 
 def kpis(cards: list[tuple[str, str, str, str]]) -> str:
@@ -152,36 +155,41 @@ def ticker_head(sym: str, name: str = "", close: float | None = None, chg: float
 
 
 # --------------------------------------------------------------------------- tabelle
-COLUMNS = {  # colonna interna -> (intestazione, formato)
-    "symbol": ("Ticker", None),
-    "name": ("Nome", None),
-    "close": ("Chiusura", "{:,.2f}"),
-    "chg_1d": ("Var. 1g", "{:+.2%}"),
-    "chg_since_added": ("Var. da inserimento", "{:+.1%}"),
-    "base_weeks": ("Base (sett.)", "{:.0f}"),
-    "base_since": ("Inizio base", None),
-    "resistance": ("Resistenza", "{:,.2f}"),
-    "dist_to_res": ("Dist. resistenza", "{:+.1%}"),
-    "support": ("Supporto", "{:,.2f}"),
-    "base_depth": ("Profondità", "{:.0%}"),
-    "target": ("Target", "{:,.2f}"),
-    "upside_to_target": ("Potenziale", "{:+.0%}"),
-    "res_touches": ("Test res.", "{:.0f}"),
-    "sup_touches": ("Test sup.", "{:.0f}"),
-    "dist_52w_high": ("Dist. max 52s", "{:+.1%}"),
-    "high_52w": ("Max 52s", "{:,.2f}"),
-    "channel_weeks": ("Canale (sett.)", "{:.0f}"),
-    "channel_slope_y": ("Pendenza annua", "{:+.0%}"),
-    "channel_width": ("Ampiezza canale", "{:.0%}"),
-    "channel_pos": ("Posizione canale", "{:.2f}"),
-    "vol_ratio": ("Volume / media", "{:.1f}x"),
-    "market_cap": ("Market cap", "big"),
-    "avg_volume": ("Vol. medio 20g", "big"),
-    "sector": ("Settore", None),
-    "note": ("Nota", None),
-    "added": ("Aggiunto il", None),
+COLUMNS = {  # colonna interna -> (intestazione inglese, intestazione italiana, formato)
+    "symbol": ("Ticker", "Ticker", None),
+    "name": ("Name", "Nome", None),
+    "close": ("Close", "Chiusura", "{:,.2f}"),
+    "chg_1d": ("1D chg.", "Var. 1g", "{:+.2%}"),
+    "chg_since_added": ("Chg. since added", "Var. da inserimento", "{:+.1%}"),
+    "base_weeks": ("Base (wks)", "Base (sett.)", "{:.0f}"),
+    "base_since": ("Base start", "Inizio base", None),
+    "resistance": ("Resistance", "Resistenza", "{:,.2f}"),
+    "dist_to_res": ("Dist. to resistance", "Dist. resistenza", "{:+.1%}"),
+    "support": ("Support", "Supporto", "{:,.2f}"),
+    "base_depth": ("Depth", "Profondità", "{:.0%}"),
+    "target": ("Target", "Target", "{:,.2f}"),
+    "upside_to_target": ("Upside", "Potenziale", "{:+.0%}"),
+    "res_touches": ("Res. tests", "Test res.", "{:.0f}"),
+    "sup_touches": ("Sup. tests", "Test sup.", "{:.0f}"),
+    "dist_52w_high": ("Dist. 52w high", "Dist. max 52s", "{:+.1%}"),
+    "high_52w": ("52w high", "Max 52s", "{:,.2f}"),
+    "channel_weeks": ("Channel (wks)", "Canale (sett.)", "{:.0f}"),
+    "channel_slope_y": ("Annual slope", "Pendenza annua", "{:+.0%}"),
+    "channel_width": ("Channel width", "Ampiezza canale", "{:.0%}"),
+    "channel_pos": ("Channel position", "Posizione canale", "{:.2f}"),
+    "vol_ratio": ("Volume / avg.", "Volume / media", "{:.1f}x"),
+    "market_cap": ("Market cap", "Market cap", "big"),
+    "avg_volume": ("Avg. vol. 20d", "Vol. medio 20g", "big"),
+    "sector": ("Sector", "Settore", None),
+    "note": ("Note", "Nota", None),
+    "added": ("Added on", "Aggiunto il", None),
 }
-SIGNED = {"Var. 1g", "Var. da inserimento", "Potenziale"}
+SIGNED = {"chg_1d", "chg_since_added", "upside_to_target"}
+
+
+def col_title(col: str) -> str:
+    en, it, _ = COLUMNS[col]
+    return it if get_lang() == "it" else en
 
 
 def _big(x) -> str:
@@ -223,21 +231,23 @@ def pretty(df: pd.DataFrame):
         cols.remove("note")
     view = df[cols].copy()
     for c in cols:
-        if COLUMNS[c][1]:  # colonne numeriche: None -> NaN (mostrato come "–")
+        if COLUMNS[c][2]:  # colonne numeriche: None -> NaN (mostrato come "–")
             view[c] = pd.to_numeric(view[c], errors="coerce")
-    view = view.rename(columns={c: COLUMNS[c][0] for c in cols})
+    title = {c: col_title(c) for c in cols}
+    view = view.rename(columns=title)
     fmt = {}
     for c in cols:
-        f = COLUMNS[c][1]
+        f = COLUMNS[c][2]
         if f == "big":
-            fmt[COLUMNS[c][0]] = _big
+            fmt[title[c]] = _big
         elif f:
-            fmt[COLUMNS[c][0]] = f
+            fmt[title[c]] = f
     styler = view.style.format(fmt, na_rep="–")
-    signed = [c for c in view.columns if c in SIGNED]
+    signed = [title[c] for c in cols if c in SIGNED]
     if signed:
         styler = styler.map(_color, subset=signed)
-    if "Dist. resistenza" in view:
-        styler = styler.map(_color_res, subset=["Dist. resistenza"])
-    styler = styler.set_properties(subset=["Ticker"], **{"font-weight": "600"}) if "Ticker" in view else styler
+    if "dist_to_res" in title:
+        styler = styler.map(_color_res, subset=[title["dist_to_res"]])
+    if "symbol" in title:
+        styler = styler.set_properties(subset=[title["symbol"]], **{"font-weight": "600"})
     return view, styler

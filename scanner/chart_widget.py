@@ -7,6 +7,7 @@ import numpy as np
 import pandas as pd
 
 from . import indicators as ind
+from .i18n import get_lang, t
 
 _COMPONENT_DIR = Path(__file__).resolve().parent / "chart_component"
 _component = None
@@ -41,9 +42,9 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
     if isinstance(overlay, ind.Base):
         t0 = _ms(overlay.start)
         for label, value, color, dashed in (
-            ("Resistenza", overlay.resistance, "#f59e0b", False),
-            ("Supporto", overlay.support, "#2dd4bf", False),
-            ("Target", overlay.target, "#22c55e", True),
+            (t("ov.res"), overlay.resistance, "#f59e0b", False),
+            (t("ov.sup"), overlay.support, "#2dd4bf", False),
+            (t("ov.target"), overlay.target, "#22c55e", True),
         ):
             out.append({
                 "name": "labeledHLine",
@@ -75,12 +76,14 @@ def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str
     if not cs:
         return None
     ovs = drawings if drawings is not None else auto_overlays(daily, overlay)
-    tf_label = "Settimanale" if timeframe == "W" else "Giornaliero"
+    lang = get_lang()
     last = cs[-1]
-    sub = subtitle or f"{tf_label} · {pd.Timestamp(last['timestamp'], unit='ms').date()} · chiusura {last['close']:.2f}"
+    sub = subtitle or t("chart.sub", tf=t(f"tf.{timeframe}"), d=pd.Timestamp(last["timestamp"], unit="ms").date(),
+                        c=f"{last['close']:.2f}")
     return _get_component()(
         candles=cs, overlays=ovs, symbol=symbol, timeframe=timeframe, subtitle=sub, note=note,
-        context=context, height=height, log=True, status=status, prefs=prefs,
-        render_key=f"{symbol}|{timeframe}|{context}|{len(cs)}",
+        context=context, height=height, log=True, status=status, prefs=prefs, lang=lang,
+        # cambiando lingua il grafico si ricrea, così anche le etichette delle linee automatiche cambiano
+        render_key=f"{symbol}|{timeframe}|{context}|{len(cs)}|{lang}",
         key=key, default=None,
     )
