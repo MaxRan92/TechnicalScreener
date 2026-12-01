@@ -28,9 +28,6 @@ setups:
       max_above_res_pct: 0.03
       max_vol_dryup: 0.0
       min_prior_advance: 0.0
-  - type: above_sma
-    params:
-      length: 5
   sort_by: base_weeks
   sort_ascending: false
 - name: Weekly channel > 1 year near 52-week high
