@@ -39,6 +39,9 @@
   .btn.primary.dirty::after { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b;
          margin-left: 7px; vertical-align: 1px; }
   #frame { position: relative; }
+  #frame:fullscreen { border: 0; border-radius: 0; width: 100vw; height: 100vh; }
+  #fsBtn { width: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+  #fsBtn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
   #ind { position: absolute; top: 46px; right: 10px; z-index: 20; width: 350px; background: #0f1729; border: 1px solid #1f2a3d;
          border-radius: 8px; padding: 12px 14px; box-shadow: 0 12px 32px rgba(0,0,0,.45); display: none; font-size: 12px; }
   #ind.show { display: block; }
@@ -85,6 +88,7 @@
   <button id="saveGal" class="btn primary"></button>
   <button id="watchBtn" class="btn primary"></button>
   <span id="msg"></span>
+  <button id="fsBtn" class="btn ghost"></button>
 </div>
 <div id="noteModal"><div class="nbox">
   <div class="nh"><span id="noteTitle"></span><b id="noteSym"></b></div>
@@ -118,6 +122,7 @@ const I18N = {
     noteHintGal: "Saved with this saved chart.", noteWrite: "Write your thesis: setup, catalysts, levels, risks, invalidation…",
     watch: "Add to watchlist", unwatch: "Remove from watchlist", watchTitle: "Follow this ticker in the Watchlist tab",
     unwatchTitle: "Remove this ticker from the watchlist",
+    fsOn: "Full screen (Esc to exit)", fsOff: "Exit full screen (Esc)",
     saveDraw: "Save drawings", saveDrawTitle: "Save this ticker's drawings: they reappear in every chart of it",
     saveChanges: "Save changes", saveChangesTitle: "Update this saved chart",
     saveGal: "Save to gallery", saveGalTitle: "Add a snapshot to Saved charts",
@@ -140,6 +145,7 @@ const I18N = {
     noteHintGal: "Salvata con questo grafico salvato.", noteWrite: "Scrivi la tesi: setup, catalizzatori, livelli, rischi, invalidazione…",
     watch: "Aggiungi alla watchlist", unwatch: "Togli dalla watchlist", watchTitle: "Segui questo titolo nella scheda Watchlist",
     unwatchTitle: "Togli questo titolo dalla watchlist",
+    fsOn: "Schermo intero (Esc per uscire)", fsOff: "Esci dallo schermo intero (Esc)",
     saveDraw: "Salva disegni", saveDrawTitle: "Salva i disegni di questo titolo: riappaiono in ogni suo grafico",
     saveChanges: "Salva modifiche", saveChangesTitle: "Aggiorna questo grafico salvato",
     saveGal: "Salva in galleria", saveGalTitle: "Aggiunge un'istantanea a Grafici salvati",
@@ -261,6 +267,7 @@ function applyLang(lang, gallery) {
   document.getElementById("noteText").placeholder = L.noteWrite;
   document.getElementById("noteHint").textContent = gallery ? L.noteHintGal : L.noteHint;
   setWatchLabel();
+  setFsButton();
 }
 // ------------------------------------------------------------------ Nota / tesi (finestra grande)
 let noteText = "";
@@ -489,15 +496,38 @@ function applyIndicators() {
   setHeight(extra);
 }
 
+let lastExtra = 0;
+function isFull() { return document.fullscreenElement === document.getElementById("frame"); }
 function setHeight(extra) {
+  lastExtra = extra;
   const el = document.getElementById("chart");
   const base = (args && args.height) || 480;          // altezza dell'area prezzi
-  el.style.height = (base + 28 + extra) + "px";       // + asse delle date + pannelli
   const tools = document.getElementById("tools");
+  if (isFull()) {                                     // schermo intero: tutto lo spazio sotto la barra
+    el.style.height = (window.innerHeight - 43) + "px";
+  } else {
+    el.style.height = (base + 28 + extra) + "px";     // + asse delle date + pannelli
+    ST.height(42 + base + 28 + extra + 6);
+  }
   tools.style.minHeight = el.style.height;
-  ST.height(42 + base + 28 + extra + 6);
   if (chart) chart.resize();
 }
+// ------------------------------------------------------------------ Schermo intero
+function setFsButton() {   // dichiarata come funzione: viene usata anche prima di questo punto (applyLang)
+  const b = document.getElementById("fsBtn"), full = isFull();
+  const icon = full ? '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>' : '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>';
+  b.innerHTML = '<svg viewBox="0 0 24 24">' + icon + "</svg>";
+  b.title = full ? L.fsOff : L.fsOn;
+}
+document.getElementById("fsBtn").onclick = () => {
+  if (isFull()) document.exitFullscreen();
+  else document.getElementById("frame").requestFullscreen().catch(e => showMsg(L.error + e.message, "#ef4444"));
+};
+document.addEventListener("fullscreenchange", () => {
+  setFsButton(); setHeight(lastExtra);
+  if (chart) { chart.resize(); chart.scrollToRealTime(); }
+});
+window.addEventListener("resize", () => { if (isFull()) setHeight(lastExtra); });
 
 function renderPanel() {
   const p = prefs, box = document.getElementById("ind");
