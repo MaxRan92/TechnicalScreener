@@ -39,7 +39,7 @@
   .btn.primary.dirty::after { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b;
          margin-left: 7px; vertical-align: 1px; }
   #frame { position: relative; }
-  #frame:fullscreen { border: 0; border-radius: 0; width: 100vw; height: 100vh; }
+  body.full #frame { border: 0; border-radius: 0; }
   #fsBtn { width: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
   #fsBtn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
   #ind { position: absolute; top: 46px; right: 10px; z-index: 20; width: 350px; background: #0f1729; border: 1px solid #1f2a3d;
@@ -122,7 +122,7 @@ const I18N = {
     noteHintGal: "Saved with this saved chart.", noteWrite: "Write your thesis: setup, catalysts, levels, risks, invalidation…",
     watch: "Add to watchlist", unwatch: "Remove from watchlist", watchTitle: "Follow this ticker in the Watchlist tab",
     unwatchTitle: "Remove this ticker from the watchlist",
-    fsOn: "Full screen (Esc to exit)", fsOff: "Exit full screen (Esc)",
+    fsOn: "Expand to the whole window (Esc to exit)", fsOff: "Back to normal size (Esc)",
     saveDraw: "Save drawings", saveDrawTitle: "Save this ticker's drawings: they reappear in every chart of it",
     saveChanges: "Save changes", saveChangesTitle: "Update this saved chart",
     saveGal: "Save to gallery", saveGalTitle: "Add a snapshot to Saved charts",
@@ -145,7 +145,7 @@ const I18N = {
     noteHintGal: "Salvata con questo grafico salvato.", noteWrite: "Scrivi la tesi: setup, catalizzatori, livelli, rischi, invalidazione…",
     watch: "Aggiungi alla watchlist", unwatch: "Togli dalla watchlist", watchTitle: "Segui questo titolo nella scheda Watchlist",
     unwatchTitle: "Togli questo titolo dalla watchlist",
-    fsOn: "Schermo intero (Esc per uscire)", fsOff: "Esci dallo schermo intero (Esc)",
+    fsOn: "Espandi a tutta la finestra (Esc per uscire)", fsOff: "Torna alla dimensione normale (Esc)",
     saveDraw: "Salva disegni", saveDrawTitle: "Salva i disegni di questo titolo: riappaiono in ogni suo grafico",
     saveChanges: "Salva modifiche", saveChangesTitle: "Aggiorna questo grafico salvato",
     saveGal: "Salva in galleria", saveGalTitle: "Aggiunge un'istantanea a Grafici salvati",
@@ -497,7 +497,8 @@ function applyIndicators() {
 }
 
 let lastExtra = 0;
-function isFull() { return document.fullscreenElement === document.getElementById("frame"); }
+var full = false;   // var: letta anche prima di questa riga (applyLang all'avvio)
+function isFull() { return full; }
 function setHeight(extra) {
   lastExtra = extra;
   const el = document.getElementById("chart");
@@ -512,22 +513,42 @@ function setHeight(extra) {
   tools.style.minHeight = el.style.height;
   if (chart) chart.resize();
 }
-// ------------------------------------------------------------------ Schermo intero
+// ------------------------------------------------------------------ A tutta finestra
+// Il grafico (un iframe nella pagina) si allarga a coprire tutta la finestra del browser.
+const FRAME_STYLE = { position: "fixed", top: "0", left: "0", width: "100vw", height: "100vh", "z-index": "2147483000",
+                      "max-width": "none", background: "#0b1120" };
+function setFull(on) {
+  const fe = window.frameElement;                       // stesso dominio dell'app: posso spostare l'iframe
+  if (!fe) return;
+  full = on;
+  document.body.classList.toggle("full", on);
+  Object.entries(FRAME_STYLE).forEach(([k, v]) => on ? fe.style.setProperty(k, v, "important") : fe.style.removeProperty(k));
+  // la barra laterale e la testata della pagina starebbero sopra il grafico: le nascondo finché è a tutta finestra
+  try {
+    const pd = window.parent.document;
+    let st = pd.getElementById("pb-full-window");
+    if (on && !st) {
+      st = pd.createElement("style"); st.id = "pb-full-window";
+      st.textContent = 'section[data-testid="stSidebar"], header[data-testid="stHeader"], [data-testid="stSidebarCollapsedControl"] { display: none !important; } body { overflow: hidden !important; }';
+      pd.head.appendChild(st);
+    } else if (!on && st) st.remove();
+  } catch (e) {}
+  setFsButton();
+  setHeight(lastExtra);
+  if (chart) { chart.resize(); chart.scrollToRealTime(); }
+}
 function setFsButton() {   // dichiarata come funzione: viene usata anche prima di questo punto (applyLang)
-  const b = document.getElementById("fsBtn"), full = isFull();
+  const b = document.getElementById("fsBtn");
   const icon = full ? '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>' : '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>';
   b.innerHTML = '<svg viewBox="0 0 24 24">' + icon + "</svg>";
   b.title = full ? L.fsOff : L.fsOn;
+  b.style.display = window.frameElement ? "" : "none";
 }
-document.getElementById("fsBtn").onclick = () => {
-  if (isFull()) document.exitFullscreen();
-  else document.getElementById("frame").requestFullscreen().catch(e => showMsg(L.error + e.message, "#ef4444"));
-};
-document.addEventListener("fullscreenchange", () => {
-  setFsButton(); setHeight(lastExtra);
-  if (chart) { chart.resize(); chart.scrollToRealTime(); }
+document.getElementById("fsBtn").onclick = () => setFull(!full);
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && full && !document.getElementById("noteModal").classList.contains("show")) setFull(false);
 });
-window.addEventListener("resize", () => { if (isFull()) setHeight(lastExtra); });
+window.addEventListener("resize", () => { if (full) setHeight(lastExtra); });
 
 function renderPanel() {
   const p = prefs, box = document.getElementById("ind");

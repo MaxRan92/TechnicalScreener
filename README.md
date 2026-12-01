@@ -82,7 +82,7 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 - **Strumenti di disegno** a sinistra: linee orizzontali, trendline, raggi, canali paralleli, rettangoli, Fibonacci, linee di prezzo e verticali, testo; magnete, blocca, mostra/nascondi, elimina (anche con Canc), cancella tutto.
 - **Nota / tesi**: cliccando il campo nota nella barra del grafico si apre una finestra grande per scrivere la tesi; "Save note" la salva con i disegni del titolo. È una sola nota per titolo: la stessa compare nella colonna Note della watchlist (nei grafici della galleria, la nota è quella del grafico salvato).
 - **Add to watchlist** è nella barra del grafico, accanto a Save drawings e Save to gallery (se il titolo è già in watchlist diventa "Remove from watchlist").
-- **Schermo intero**: pulsante in alto a destra nella barra del grafico (Esc per uscire); disegni, timeframe, indicatori e nota funzionano anche lì.
+- **A tutta finestra**: pulsante in alto a destra nella barra del grafico; il grafico riempie la finestra del browser (Esc o lo stesso pulsante per tornare indietro); disegni, timeframe, indicatori e nota funzionano anche lì.
 - **RSI** con le soglie di ipercomprato (70) e ipervenduto (30) in giallo.
 - **Salva disegni**: salva i disegni associati al titolo; ricompaiono in ogni suo grafico (scanner, watchlist, grafico singolo). Un pallino arancio sul pulsante indica modifiche non ancora salvate.
 - **Salva in galleria**: aggiunge un'istantanea (disegni, nota e immagine) alla scheda **Grafici salvati**. Riaprendola, «Salva modifiche» la aggiorna e «Salva come nuovo» ne crea un'altra.
