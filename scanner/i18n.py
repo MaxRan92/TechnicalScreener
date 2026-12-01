@@ -64,7 +64,7 @@ S: dict[str, tuple[str, str]] = {
     # ---------------------------------------------------------------- schede
     "tab.scanner": ("Scanner", "Scanner"),
     "tab.watchlist": ("Watchlist", "Watchlist"),
-    "tab.chart": ("Chart", "Grafico"),
+    "tab.chart": ("Search", "Cerca"),
     "tab.saved": ("Saved charts", "Grafici salvati"),
     "tab.users": ("Users", "Utenti"),
 
@@ -97,7 +97,7 @@ S: dict[str, tuple[str, str]] = {
     "chart.added_gallery": ("Added to Saved charts", "Aggiunto a Grafici salvati"),
     "chart.save_err": ("Save failed: {e}", "Errore nel salvataggio: {e}"),
     "chart.sub": ("{tf} · {d} · close {c}", "{tf} · {d} · chiusura {c}"),
-    "chart.sub_live": ("{tf} · updated {ts} · {c}", "{tf} · aggiornato alle {ts} · {c}"),
+    "chart.sub_live": ("{tf} · {ts} · {c}", "{tf} · {ts} · {c}"),
     "chart.no_intraday": ("Intraday data not available right now: showing daily",
                           "Dati intraday non disponibili ora: mostro il giornaliero"),
     "ov.res": ("Resistance", "Resistenza"),
@@ -105,8 +105,6 @@ S: dict[str, tuple[str, str]] = {
     "ov.target": ("Target", "Target"),
 
     # ---------------------------------------------------------------- watchlist
-    "wl.in_remove": ("In watchlist  ·  Remove", "In watchlist  ·  Rimuovi"),
-    "wl.add": ("Add to watchlist", "Aggiungi alla watchlist"),
     "wl.added": ("{sym} added to the watchlist", "{sym} aggiunto alla watchlist"),
     "wl.removed": ("{sym} removed from the watchlist", "{sym} rimosso dalla watchlist"),
     "wl.already": ("{sym} is already in the watchlist", "{sym} è già in watchlist"),
@@ -114,11 +112,9 @@ S: dict[str, tuple[str, str]] = {
     "wl.search_label": ("Add a ticker", "Aggiungi un titolo"),
     "wl.text_label": ("Add a ticker (symbol)", "Aggiungi un titolo (ticker)"),
     "wl.add_btn": ("Add", "Aggiungi"),
-    "wl.empty": ("The watchlist is empty. Add tickers here, from the results or from the “Chart” tab.",
-                 "La watchlist è vuota. Aggiungi titoli da qui, dai risultati o dalla scheda «Grafico»."),
+    "wl.empty": ("The watchlist is empty. Add tickers here, from the results or from the “Search” tab.",
+                 "La watchlist è vuota. Aggiungi titoli da qui, dai risultati o dalla scheda «Cerca»."),
     "wl.section": ("Watchlist  ·  {n}", "Watchlist  ·  {n}"),
-    "wl.note": ("Note", "Nota"),
-    "wl.note_ph": ("Note on this ticker (Enter to save)", "Nota su questo titolo (Invio per salvare)"),
 
     # ---------------------------------------------------------------- scanner: riga dei comandi
     "ctl.update_db": ("Update price database", "Aggiorna database prezzi"),

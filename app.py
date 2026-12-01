@@ -152,13 +152,14 @@ def _rerun_chart() -> None:
         st.rerun()
 
 
-def handle_chart_event(val, setup_name: str, chart_id: str | None = None, key: str = "") -> None:
+def handle_chart_event(val, setup_name: str, chart_id: str | None = None, key: str = "", name: str = "") -> None:
     """Azioni dal grafico (ognuna registrata una sola volta, poi l'esito torna al grafico):
-    - save_drawings: disegni del titolo (in galleria: aggiorna il grafico salvato aperto);
+    - save_drawings: disegni e nota del titolo (in galleria: aggiorna il grafico salvato aperto);
     - save_gallery: nuova istantanea in Grafici salvati;
+    - watch: aggiunge o toglie il titolo dalla watchlist;
     - prefs: indicatori scelti;
     - tf: timeframe scelto (i disegni non ancora salvati passano al nuovo timeframe)."""
-    if not val or val.get("action") not in ("save_drawings", "save_gallery", "prefs", "tf"):
+    if not val or val.get("action") not in ("save_drawings", "save_gallery", "prefs", "tf", "watch"):
         return
     seen = st.session_state.setdefault("_saved_nonces", set())
     nonce = val.get("nonce")
@@ -180,11 +181,20 @@ def handle_chart_event(val, setup_name: str, chart_id: str | None = None, key: s
                                             "dirty": bool(val.get("dirty"))}
         _rerun_chart()
     try:
-        if action == "save_drawings" and chart_id:
+        if action == "watch":
+            if val.get("add"):
+                watchlist.add(STORE, sym, name or symbol_name(sym), val.get("price"))
+                msg = t("wl.added", sym=sym)
+            else:
+                watchlist.remove(STORE, sym)
+                msg = t("wl.removed", sym=sym)
+        elif action == "save_drawings" and chart_id:
             saved.save(STORE, val, setup=setup_name, chart_id=chart_id)
             msg = t("chart.updated")
         elif action == "save_drawings":
             drawings.save(STORE, sym, val.get("drawings", []), val.get("note", ""), val.get("timeframe", "W"))
+            if watchlist.contains(STORE, sym):      # una sola nota per titolo: anche quella della watchlist
+                watchlist.set_note(STORE, sym, val.get("note", ""))
             msg = t("chart.drawings_saved", sym=sym)
         else:
             saved.save(STORE, val, setup=setup_name)
@@ -269,10 +279,7 @@ def live_chart(daily: pd.DataFrame | None, sym: str, name: str, ov, key: str, *,
             st.rerun()
         dl = chart_widget.with_intraday(daily, rec, live)
         close = float(dl["Close"].iloc[-1]) if dl is not None and len(dl) else None
-        c1, c2 = st.columns([5, 1.6], vertical_alignment="center")
-        c1.html(ui.ticker_head(sym, name, close, chg_1d(dl)))
-        with c2:
-            watch_button(sym, name, close, key)
+        st.html(ui.ticker_head(sym, name, close, chg_1d(dl)))
         if before_chart:
             before_chart()
         if dl is None or dl.empty:
@@ -287,13 +294,13 @@ def live_chart(daily: pd.DataFrame | None, sym: str, name: str, ov, key: str, *,
             draw, note = saved_drawings, saved_note
         else:
             layer = drawings.get(STORE, sym)
-            draw, note = None, ""
+            draw, note = None, watchlist_note(sym)
             if layer:
-                draw, note = layer.get("drawings", []), layer.get("note", "")
+                draw, note = layer.get("drawings", []), layer.get("note", "") or note
             else:
                 prev = saved.list_saved(STORE, sym)
                 if prev:
-                    draw, note = prev[0]["drawings"], prev[0].get("note", "")
+                    draw, note = prev[0]["drawings"], note or prev[0].get("note", "")
         dirty = False
         if draft:
             draw, note, dirty = draft["drawings"], draft["note"], draft["dirty"]
@@ -309,8 +316,8 @@ def live_chart(daily: pd.DataFrame | None, sym: str, name: str, ov, key: str, *,
         val = chart_widget.drawing_chart(dl, sym, ov, tf, intraday=bars_in, live=live, updated=updated,
                                          drawings=draw, note=note, context=context, key=f"chart_{key}",
                                          status=st.session_state.get("_save_status"), prefs=chart_prefs(),
-                                         dirty=dirty)
-        handle_chart_event(val, setup_name, chart_id=chart_id, key=key)
+                                         dirty=dirty, in_watchlist=watchlist.contains(STORE, sym))
+        handle_chart_event(val, setup_name, chart_id=chart_id, key=key, name=name)
 
     st.fragment(body, run_every=LIVE_EVERY if live_at_start else None, key=f"frag_{key}")()
 
@@ -339,18 +346,14 @@ def symbol_name(sym: str) -> str:
     return hit["name"] if hit else sym
 
 
-def watch_button(sym: str, name: str = "", price: float | None = None, key: str = "") -> None:
-    """Pulsante "Aggiungi alla watchlist" / "Rimuovi dalla watchlist"."""
-    if watchlist.contains(STORE, sym):
-        if st.button(t("wl.in_remove"), key=f"wl_rm_{key}_{sym}", width="stretch"):
-            watchlist.remove(STORE, sym)
-            st.toast(t("wl.removed", sym=sym))
-            st.rerun()
-    else:
-        if st.button(t("wl.add"), key=f"wl_add_{key}_{sym}", type="primary", width="stretch"):
-            watchlist.add(STORE, sym, name or symbol_name(sym), price)
-            st.toast(t("wl.added", sym=sym))
-            st.rerun()
+def watchlist_note(sym: str) -> str:
+    """Nota della watchlist (versioni precedenti: la nota stava solo lì)."""
+    return next((i.get("note", "") for i in watchlist.load(STORE) if i["symbol"] == sym), "")
+
+
+def first_line(text: str, n: int = 90) -> str:
+    line = (text or "").strip().split("\n")[0]
+    return line if len(line) <= n else line[: n - 1] + "…"
 
 
 def chg_1d(daily: pd.DataFrame | None) -> float | None:
@@ -752,7 +755,7 @@ with tab_saved:
         if daily is None or daily.empty:
             st.warning(t("ch.no_data"))
         else:
-            live_chart(daily, item["symbol"], item.get("note", ""), None, f"saved_{item['id']}",
+            live_chart(daily, item["symbol"], first_line(item.get("note", ""), 60), None, f"saved_{item['id']}",
                        tf_default=item.get("timeframe", "W"), setup_name=item.get("setup", ""), context=item["id"],
                        saved_drawings=item["drawings"], saved_note=item.get("note", ""), chart_id=item["id"])
         st.divider()
@@ -774,7 +777,8 @@ with tab_saved:
                 tf_lbl = t(f"tf.{it.get('timeframe', 'W')}")
                 st.html(ui.ticker_head(it["symbol"], f"{tf_lbl}  ·  {fmt_date(it['updated_at'][:10])}"))
                 if it.get("note"):
-                    st.write(it["note"])
+                    nt = it["note"].strip()
+                    st.write(nt if len(nt) <= 240 else nt[:239] + "…")
                 if it.get("setup"):
                     st.caption(it["setup"])
                 b1, b2 = st.columns(2)
@@ -828,7 +832,8 @@ with tab_watch:
                 d = get_one(it["symbol"])
             r = {"symbol": it["symbol"], "name": it.get("name", ""), "close": None, "chg_1d": None,
                  "chg_since_added": None, "dist_52w_high": None, "base_weeks": None, "dist_to_res": None,
-                 "note": it.get("note", ""), "added": fmt_date(it.get("added_at", "")[:10])}
+                 "note": first_line((drawings.get(STORE, it["symbol"]) or {}).get("note") or it.get("note", "")),
+                 "added": fmt_date(it.get("added_at", "")[:10])}
             if d is not None and not d.empty:
                 c = float(d["Close"].iloc[-1])
                 r["close"] = c
@@ -850,18 +855,8 @@ with tab_watch:
         d = prices_wl.get(sym)
         if d is None or d.empty:
             d = get_one(sym)
-
-        def note_box(sym=sym, old_note=r["note"]):
-            n1, n2 = st.columns([5, 1], vertical_alignment="center")
-            with n1:
-                note_new = st.text_input(t("wl.note"), value=old_note, key=f"wl_note_{sym}",
-                                         label_visibility="collapsed", placeholder=t("wl.note_ph"))
-                if note_new != old_note:
-                    watchlist.set_note(STORE, sym, note_new)
-                    st.rerun()
-
         ov_w = compute_overlay(d, setup) if d is not None and len(d) else None
-        live_chart(d, sym, r["name"], ov_w, "watch", setup_name=setup["name"], before_chart=note_box)
+        live_chart(d, sym, r["name"], ov_w, "watch", setup_name=setup["name"])
 
 # --------------------------------------------------------------------------- #
 # Scheda Utenti (solo amministratore, online)

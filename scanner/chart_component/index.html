@@ -9,17 +9,31 @@
   #frame { border: 1px solid #1f2a3d; border-radius: 8px; overflow: hidden; background: #0b1120; }
   #top { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 10px; border-bottom: 1px solid #1f2a3d; background: #0f1729; }
   #top b { display: none; }
-  #sub { color: #94a3b8; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #sub { color: #e2e8f0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #spacer { flex: 1; }
   #note { width: 220px; height: 28px; border: 1px solid #1f2a3d; border-radius: 5px; padding: 0 9px; font-size: 12px;
           background: #131c2e; color: #e2e8f0; outline: none; font-family: inherit; }
   #note:focus { border-color: #14b8a6; }
-  #note::placeholder { color: #64748b; }
+  #note { cursor: pointer; width: 170px; }
+  #noteModal { position: absolute; inset: 0; z-index: 60; background: rgba(4,8,18,.72); display: none;
+               align-items: flex-start; justify-content: center; padding-top: 70px; }
+  #noteModal.show { display: flex; }
+  #noteModal .nbox { width: min(780px, 92%); background: #0f1729; border: 1px solid #1f2a3d; border-radius: 10px;
+               padding: 16px 18px 14px; box-shadow: 0 18px 48px rgba(0,0,0,.55); }
+  #noteModal .nh { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: #e2e8f0; font-weight: 700; margin-bottom: 10px; }
+  #noteModal .nh b { color: #2dd4bf; letter-spacing: .04em; margin-left: 6px; }
+  #noteText { width: 100%; height: 320px; resize: vertical; background: #131c2e; color: #f1f5f9; border: 1px solid #1f2a3d;
+              border-radius: 6px; padding: 12px 14px; font: 14px/1.55 Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; outline: none; }
+  #noteText:focus { border-color: #14b8a6; }
+  #noteText::placeholder { color: #cbd5e1; }
+  #noteModal .nrow { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  #noteModal .nrow .hint { color: #e2e8f0; font-size: 12px; flex: 1; }
+  #note::placeholder { color: #cbd5e1; }
   .btn { height: 28px; padding: 0 12px; border-radius: 5px; font-weight: 700; font-size: 12px; letter-spacing: .03em;
          cursor: pointer; font-family: inherit; white-space: nowrap; }
   .btn.primary { border: 1px solid #14b8a6; background: #14b8a6; color: #04201d; }
   .btn.primary:hover { background: #2dd4bf; border-color: #2dd4bf; }
-  .btn.ghost { border: 1px solid #1f2a3d; background: #131c2e; color: #cbd5e1; }
+  .btn.ghost { border: 1px solid #1f2a3d; background: #131c2e; color: #e2e8f0; }
   .btn.ghost:hover { border-color: #334155; color: #e2e8f0; }
   .btn.ghost.open { border-color: #14b8a6; color: #2dd4bf; }
   .btn.primary.dirty::after { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b;
@@ -28,7 +42,7 @@
   #ind { position: absolute; top: 46px; right: 10px; z-index: 20; width: 350px; background: #0f1729; border: 1px solid #1f2a3d;
          border-radius: 8px; padding: 12px 14px; box-shadow: 0 12px 32px rgba(0,0,0,.45); display: none; font-size: 12px; }
   #ind.show { display: block; }
-  #ind .h { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #94a3b8; font-weight: 700; margin-bottom: 8px; }
+  #ind .h { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #e2e8f0; font-weight: 700; margin-bottom: 8px; }
   #ind .row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid #172033; }
   #ind .row:first-of-type { border-top: 0; }
   #ind label { display: flex; align-items: center; gap: 8px; flex: 1; color: #e2e8f0; cursor: pointer; }
@@ -36,10 +50,10 @@
   #ind input[type=number] { width: 52px; height: 24px; background: #131c2e; color: #e2e8f0; border: 1px solid #1f2a3d;
          border-radius: 4px; padding: 0 6px; font-family: inherit; font-size: 12px; }
   #ind .sw { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
-  #ind .lbl { color: #64748b; font-size: 11px; }
+  #ind .lbl { color: #cbd5e1; font-size: 11px; }
   #tfs { display: flex; }
   #tfs button { height: 28px; min-width: 34px; padding: 0 8px; border: 1px solid #1f2a3d; margin-left: -1px; background: #131c2e;
-         color: #94a3b8; font: 700 11.5px/1 Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .03em; cursor: pointer; }
+         color: #e2e8f0; font: 700 11.5px/1 Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .03em; cursor: pointer; }
   #tfs button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
   #tfs button:last-child { border-radius: 0 5px 5px 0; }
   #tfs button:hover { color: #e2e8f0; }
@@ -52,7 +66,7 @@
   #msg { font-size: 12px; color: #22c55e; min-width: 70px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   #wrap { display: flex; }
   #tools { width: 44px; border-right: 1px solid #1f2a3d; display: flex; flex-direction: column; align-items: center; padding-top: 6px; gap: 2px; background: #0f1729; }
-  #tools button { width: 34px; height: 32px; border: 0; background: transparent; border-radius: 5px; cursor: pointer; color: #94a3b8; display: flex; align-items: center; justify-content: center; }
+  #tools button { width: 34px; height: 32px; border: 0; background: transparent; border-radius: 5px; cursor: pointer; color: #d5dde8; display: flex; align-items: center; justify-content: center; }
   #tools button:hover { background: #1a2438; color: #e2e8f0; }
   #tools button.on { background: rgba(20,184,166,.16); color: #2dd4bf; }
   #tools .sep { width: 26px; height: 1px; background: #1f2a3d; margin: 4px 0; }
@@ -66,11 +80,18 @@
   <b id="sym"></b><span id="live">LIVE</span><span id="sub"></span><span id="spacer"></span>
   <div id="tfs"></div>
   <button id="indBtn" class="btn ghost"></button>
-  <input id="note">
+  <input id="note" readonly>
   <button id="saveDraw" class="btn primary"></button>
-  <button id="saveGal" class="btn ghost"></button>
+  <button id="saveGal" class="btn primary"></button>
+  <button id="watchBtn" class="btn primary"></button>
   <span id="msg"></span>
 </div>
+<div id="noteModal"><div class="nbox">
+  <div class="nh"><span id="noteTitle"></span><b id="noteSym"></b></div>
+  <textarea id="noteText"></textarea>
+  <div class="nrow"><span class="hint" id="noteHint"></span>
+    <button id="noteCancel" class="btn ghost"></button><button id="noteSave" class="btn primary"></button></div>
+</div></div>
 <div id="ind"></div>
 <div id="wrap">
   <div id="tools"></div>
@@ -91,7 +112,12 @@ const ST = {
 // ------------------------------------------------------------------ Testi (inglese / italiano; lingua da args.lang)
 const I18N = {
   en: {
-    ind: "Indicators", indTitle: "Technical indicators", notePh: "Note (also used by the Text tool)",
+    ind: "Indicators", indTitle: "Technical indicators", notePh: "Note / thesis",
+    noteTip: "Click to write a note or an investment thesis", noteTitle: "Note / thesis", noteCancel: "Cancel",
+    noteSave: "Save note", noteHint: "Saved with this ticker's drawings (also shown in the watchlist).",
+    noteHintGal: "Saved with this saved chart.", noteWrite: "Write your thesis: setup, catalysts, levels, risks, invalidation…",
+    watch: "Add to watchlist", unwatch: "Remove from watchlist", watchTitle: "Follow this ticker in the Watchlist tab",
+    unwatchTitle: "Remove this ticker from the watchlist",
     saveDraw: "Save drawings", saveDrawTitle: "Save this ticker's drawings: they reappear in every chart of it",
     saveChanges: "Save changes", saveChangesTitle: "Update this saved chart",
     saveGal: "Save to gallery", saveGalTitle: "Add a snapshot to Saved charts",
@@ -103,12 +129,17 @@ const I18N = {
     tf: { "5m": "5 minutes (last 60 days)", H: "Hourly (last 2 years)", D: "Daily", W: "Weekly", M: "Monthly" },
     tools: { cursor: "Cursor", hline: "Horizontal line", hray: "Horizontal ray", segment: "Trendline", ray: "Ray",
              channel: "Parallel channel", rect: "Rectangle", fib: "Fibonacci retracement", price: "Price line",
-             vline: "Vertical line", text: "Text (uses the Note field above)", magnet: "Magnet: snap to OHLC prices",
+             vline: "Vertical line", text: "Text (uses the first line of the note)", magnet: "Magnet: snap to OHLC prices",
              lock: "Lock all drawings", eye: "Show/hide drawings", del: "Delete selected drawing (Del)",
              clear: "Clear all drawings" },
   },
   it: {
-    ind: "Indicatori", indTitle: "Indicatori tecnici", notePh: "Nota (usata anche dallo strumento Testo)",
+    ind: "Indicatori", indTitle: "Indicatori tecnici", notePh: "Nota / tesi",
+    noteTip: "Clicca per scrivere una nota o una tesi d'investimento", noteTitle: "Nota / tesi", noteCancel: "Annulla",
+    noteSave: "Salva nota", noteHint: "Salvata con i disegni del titolo (visibile anche in watchlist).",
+    noteHintGal: "Salvata con questo grafico salvato.", noteWrite: "Scrivi la tesi: setup, catalizzatori, livelli, rischi, invalidazione…",
+    watch: "Aggiungi alla watchlist", unwatch: "Togli dalla watchlist", watchTitle: "Segui questo titolo nella scheda Watchlist",
+    unwatchTitle: "Togli questo titolo dalla watchlist",
     saveDraw: "Salva disegni", saveDrawTitle: "Salva i disegni di questo titolo: riappaiono in ogni suo grafico",
     saveChanges: "Salva modifiche", saveChangesTitle: "Aggiorna questo grafico salvato",
     saveGal: "Salva in galleria", saveGalTitle: "Aggiunge un'istantanea a Grafici salvati",
@@ -120,7 +151,7 @@ const I18N = {
     tf: { "5m": "5 minuti (ultimi 60 giorni)", H: "Orario (ultimi 2 anni)", D: "Giornaliero", W: "Settimanale", M: "Mensile" },
     tools: { cursor: "Cursore", hline: "Linea orizzontale", hray: "Raggio orizzontale", segment: "Trendline", ray: "Raggio",
              channel: "Canale parallelo", rect: "Rettangolo", fib: "Ritracciamento di Fibonacci", price: "Linea di prezzo",
-             vline: "Linea verticale", text: "Testo (usa il campo Nota in alto)", magnet: "Magnete: aggancia ai prezzi OHLC",
+             vline: "Linea verticale", text: "Testo (usa la prima riga della nota)", magnet: "Magnete: aggancia ai prezzi OHLC",
              lock: "Blocca tutti i disegni", eye: "Mostra/nascondi disegni", del: "Elimina disegno selezionato (Canc)",
              clear: "Cancella tutti i disegni" },
   },
@@ -223,7 +254,58 @@ function applyLang(lang, gallery) {
   const sd = document.getElementById("saveDraw"), sg = document.getElementById("saveGal");
   sd.textContent = gallery ? L.saveChanges : L.saveDraw;  sd.title = gallery ? L.saveChangesTitle : L.saveDrawTitle;
   sg.textContent = gallery ? L.saveNew : L.saveGal;       sg.title = gallery ? L.saveNewTitle : L.saveGalTitle;
+  document.getElementById("note").title = noteText || L.noteTip;
+  document.getElementById("noteTitle").textContent = L.noteTitle;
+  document.getElementById("noteCancel").textContent = L.noteCancel;
+  document.getElementById("noteSave").textContent = L.noteSave;
+  document.getElementById("noteText").placeholder = L.noteWrite;
+  document.getElementById("noteHint").textContent = gallery ? L.noteHintGal : L.noteHint;
+  setWatchLabel();
 }
+// ------------------------------------------------------------------ Nota / tesi (finestra grande)
+let noteText = "";
+function setNote(txt) {
+  noteText = txt || "";
+  const el = document.getElementById("note");
+  el.value = noteText.split("\n")[0];
+  el.title = noteText || L.noteTip;
+}
+function closeNote() { document.getElementById("noteModal").classList.remove("show"); }
+function openNote() {
+  document.getElementById("noteSym").textContent = args ? args.symbol : "";
+  const ta = document.getElementById("noteText");
+  ta.value = noteText;
+  document.getElementById("noteModal").classList.add("show");
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+document.getElementById("note").addEventListener("click", openNote);
+document.getElementById("noteCancel").onclick = closeNote;
+document.getElementById("noteModal").addEventListener("mousedown", e => { if (e.target.id === "noteModal") closeNote(); });
+// "Salva nota": la nota si salva insieme ai disegni del titolo (in galleria: del grafico salvato)
+document.getElementById("noteSave").onclick = () => {
+  setNote(document.getElementById("noteText").value);
+  closeNote();
+  send("save_drawings", !!(args && args.context));
+};
+document.getElementById("noteText").addEventListener("keydown", e => {
+  if (e.key === "Escape") closeNote();
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) document.getElementById("noteSave").click();
+});
+// ------------------------------------------------------------------ Watchlist
+function setWatchLabel() {
+  const b = document.getElementById("watchBtn"), on = !!(args && args.in_watchlist);
+  b.textContent = on ? L.unwatch : L.watch; b.title = on ? L.unwatchTitle : L.watchTitle;
+}
+document.getElementById("watchBtn").onclick = () => {
+  if (!chart || !args) return;
+  const l = chart.getDataList();
+  pendingNonce = newNonce();
+  ST.value({ action: "watch", add: !args.in_watchlist, nonce: pendingNonce, symbol: args.symbol,
+             context: args.context || null, price: l.length ? l[l.length - 1].close : null });
+  showMsg(L.saving, "#e2e8f0");
+  clearTimeout(pendingTimer);
+  pendingTimer = setTimeout(() => { if (pendingNonce) showMsg(L.noReply, "#ef4444"); }, 9000);
+};
 applyLang("en", false);
 
 // ------------------------------------------------------------------ Timeframe (1H / 1D / 1W / 1M)
@@ -241,16 +323,17 @@ function renderTfs() {
       if (k === curTf || !chart || !args) return;
       b.classList.add("wait");
       // i disegni non ancora salvati passano al nuovo timeframe
-      ST.value({ action: "tf", tf: k, nonce: newNonce(), drawings: serialize(), note: document.getElementById("note").value,
+      ST.value({ action: "tf", tf: k, nonce: newNonce(), drawings: serialize(), note: noteText,
                  dirty: document.getElementById("saveDraw").classList.contains("dirty"), symbol: args.symbol,
                  context: args.context || null });
-      showMsg(L.loading, "#94a3b8");
+      showMsg(L.loading, "#e2e8f0");
     };
     box.appendChild(b);
   });
 }
 function updateHeader(a) {
   document.getElementById("sub").textContent = a.subtitle || "";
+  setWatchLabel();
   const lv = document.getElementById("live");
   lv.classList.toggle("on", !!a.live); lv.title = L.liveTitle;
 }
@@ -286,7 +369,7 @@ function onTool(name, key) {
   setActive(key);
   if (!name) return;
   const o = Object.assign({ name, mode: magnet ? "weak_magnet" : "normal", lock: locked, styles: { line: { color: "#2dd4bf", size: 1.5 } } }, callbacks());
-  if (name === "simpleAnnotation") o.extendData = document.getElementById("note").value || L.noteDefault;
+  if (name === "simpleAnnotation") o.extendData = (noteText.split("\n")[0] || "").slice(0, 80) || L.noteDefault;
   const id = chart.createOverlay(o);
   if (id) ids.add(id);   // registrato subito: in serialize() salvo solo i disegni completati
 }
@@ -294,7 +377,7 @@ function onTool(name, key) {
 document.addEventListener("keydown", e => {
   const typing = document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
   if ((e.key === "Delete" || e.key === "Backspace") && selected && !typing) chart.removeOverlay({ id: selected });
-  if (e.key === "Escape") setActive("cursor");
+  if (e.key === "Escape") { setActive("cursor"); closeNote(); }
 });
 
 // ------------------------------------------------------------------ Serializzazione e salvataggio
@@ -320,9 +403,9 @@ function send(action, withPng) {
     let png = "";
     if (withPng) { try { png = chart.getConvertPictureUrl(true, "png", "#0b1120"); } catch (e) { console.warn("immagine non creata", e); } }
     pendingNonce = newNonce();
-    ST.value({ action, nonce: pendingNonce, note: document.getElementById("note").value, drawings: serialize(),
+    ST.value({ action, nonce: pendingNonce, note: noteText, drawings: serialize(),
                png, symbol: args.symbol, timeframe: args.timeframe, context: args.context || null });
-    showMsg(L.saving, "#94a3b8");
+    showMsg(L.saving, "#e2e8f0");
     clearTimeout(pendingTimer);
     pendingTimer = setTimeout(() => { if (pendingNonce) showMsg(L.noReply, "#ef4444"); }, 9000);
   } catch (e) {
@@ -394,7 +477,7 @@ function applyIndicators() {
     const t0 = args.candles.length ? args.candles[0][0] : 0;
     [70, 30].forEach(v => {
       const oid = chart.createOverlay({ name: "horizontalStraightLine", points: [{ timestamp: t0, value: v }], lock: true,
-        styles: { line: { color: "#334155", style: "dashed", size: 1 }, point: { radius: 0, borderSize: 0, activeRadius: 0, activeBorderSize: 0 } } }, id);
+        styles: { line: { color: "#facc15", style: "dashed", size: 1, dashedValue: [4, 3] }, point: { radius: 0, borderSize: 0, activeRadius: 0, activeBorderSize: 0 } } }, id);
       if (oid) levelIds.push(oid);
     });
   }
@@ -496,16 +579,16 @@ function build(a) {
         priceMark: { high: { show: false }, low: { show: false },
                      last: { upColor: "#26a69a", downColor: "#ef5350", noChangeColor: "#64748b",
                              line: { style: "dashed", size: 1 }, text: { color: "#ffffff" } } },
-        tooltip: { showRule: "follow_cross", text: { color: "#94a3b8", size: 11 } },
+        tooltip: { showRule: "follow_cross", text: { color: "#e2e8f0", size: 11 } },
       },
       indicator: {
         bars: [{ upColor: "rgba(38,166,154,0.45)", downColor: "rgba(239,83,80,0.45)", noChangeColor: "rgba(100,116,139,0.45)" }],
-        tooltip: { showRule: "follow_cross", text: { color: "#94a3b8", size: 11 } },
+        tooltip: { showRule: "follow_cross", text: { color: "#e2e8f0", size: 11 } },
         lastValueMark: { show: false },
       },
-      xAxis: { axisLine: { color: "#1f2a3d" }, tickLine: { color: "#1f2a3d" }, tickText: { color: "#64748b", size: 11 } },
+      xAxis: { axisLine: { color: "#1f2a3d" }, tickLine: { color: "#1f2a3d" }, tickText: { color: "#d5dde8", size: 11 } },
       yAxis: { type: a.log ? "log" : "normal", axisLine: { color: "#1f2a3d" }, tickLine: { color: "#1f2a3d" },
-               tickText: { color: "#64748b", size: 11 } },
+               tickText: { color: "#d5dde8", size: 11 } },
       separator: { color: "#1f2a3d", activeBackgroundColor: "rgba(20,184,166,0.12)" },
       crosshair: {
         horizontal: { line: { color: "#475569", style: "dashed" }, text: { backgroundColor: "#1e293b", borderColor: "#334155", color: "#e2e8f0" } },
@@ -535,7 +618,7 @@ function build(a) {
   });
   document.getElementById("sym").textContent = a.symbol;
   updateHeader(a);
-  document.getElementById("note").value = a.note || "";
+  setNote(a.note || "");
   applyLang(a.lang, !!a.context);
   renderTfs();
   if (document.getElementById("ind").classList.contains("show")) renderPanel();

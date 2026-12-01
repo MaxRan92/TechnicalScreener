@@ -108,10 +108,10 @@ def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str
                   intraday: pd.DataFrame | None = None, live: bool = False, updated: str = "",
                   drawings: list[dict] | None = None, note: str = "", context: str | None = None,
                   subtitle: str = "", height: int = 480, key: str = "chart", status: dict | None = None,
-                  prefs: dict | None = None, dirty: bool = False):
+                  prefs: dict | None = None, dirty: bool = False, in_watchlist: bool = False):
     """Mostra il grafico (height = altezza dell'area prezzi; i pannelli indicatori si aggiungono sotto).
     Il timeframe si sceglie con i pulsanti nella barra del grafico (evento "tf").
-    Ritorna l'ultima azione del grafico: save_drawings, save_gallery, prefs o tf (oppure None)."""
+    Ritorna l'ultima azione del grafico: save_drawings, save_gallery, prefs, tf o watch (oppure None)."""
     notice = ""
     tf = timeframe if timeframe in TIMEFRAMES else "W"
     cs = bars(daily, tf, intraday)
@@ -135,7 +135,7 @@ def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str
     return _get_component()(
         candles=cs, overlays=ovs, symbol=symbol, timeframe=tf, subtitle=sub, note=note, live=live,
         context=context, height=height, log=True, status=status, prefs=prefs, lang=lang, dirty=dirty,
-        notice=notice,
+        notice=notice, in_watchlist=in_watchlist,
         # stesso titolo/timeframe/lingua: il grafico NON si ricrea, riceve solo le candele nuove
         # (zoom e disegni restano dove sono); cambiando uno di questi si ricrea
         render_key=f"{symbol}|{tf}|{context}|{lang}",

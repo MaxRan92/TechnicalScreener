@@ -80,6 +80,9 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 - Nelle tabelle **clicca una riga**: il grafico sotto mostra quel titolo, con resistenza, supporto e target già tracciati (sono disegni normali: puoi spostarli o cancellarli).
 - **Indicatori** (pulsante in alto nel grafico): RSI attivo di default, poi SMA (fino a 3, periodi a scelta), EMA, Bande di Bollinger, MACD e Volume, ognuno con i suoi periodi. Le scelte valgono per tutti i grafici e restano salvate.
 - **Strumenti di disegno** a sinistra: linee orizzontali, trendline, raggi, canali paralleli, rettangoli, Fibonacci, linee di prezzo e verticali, testo; magnete, blocca, mostra/nascondi, elimina (anche con Canc), cancella tutto.
+- **Nota / tesi**: cliccando il campo nota nella barra del grafico si apre una finestra grande per scrivere la tesi; "Save note" la salva con i disegni del titolo. È una sola nota per titolo: la stessa compare nella colonna Note della watchlist (nei grafici della galleria, la nota è quella del grafico salvato).
+- **Add to watchlist** è nella barra del grafico, accanto a Save drawings e Save to gallery (se il titolo è già in watchlist diventa "Remove from watchlist").
+- **RSI** con le soglie di ipercomprato (70) e ipervenduto (30) in giallo.
 - **Salva disegni**: salva i disegni associati al titolo; ricompaiono in ogni suo grafico (scanner, watchlist, grafico singolo). Un pallino arancio sul pulsante indica modifiche non ancora salvate.
 - **Salva in galleria**: aggiunge un'istantanea (disegni, nota e immagine) alla scheda **Grafici salvati**. Riaprendola, «Salva modifiche» la aggiorna e «Salva come nuovo» ne crea un'altra.
 - **Prezzi sempre aggiornati**: i disegni sono agganciati alle date, i prezzi arrivano dal database. I titoli in watchlist, nei grafici salvati e con disegni salvati vengono aggiornati con le nuove sedute anche se non rientrano nei filtri dei setup.
@@ -90,8 +93,8 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 
 ## Watchlist
 
-- Sopra ogni grafico (risultati dello scanner, grafico singolo, grafici salvati) c'è **Aggiungi alla watchlist**.
-- La scheda **Watchlist** ha la ricerca per nome per aggiungere titoli e una tabella con: ultimo prezzo, variazione del giorno, variazione da quando l'hai aggiunto, distanza dal massimo a 52 settimane, durata della base e distanza dalla resistenza (con i parametri del setup aperto a sinistra). Clicca una riga per il grafico; puoi scrivere una nota e rimuovere il titolo.
+- In ogni grafico (scanner, Search, grafici salvati) c'è **Add to watchlist** nella barra in alto.
+- La scheda **Watchlist** ha la ricerca per nome per aggiungere titoli e una tabella con: ultimo prezzo, variazione del giorno, variazione da quando l'hai aggiunto, distanza dal massimo a 52 settimane, durata della base e distanza dalla resistenza (con i parametri del setup aperto a sinistra). Clicca una riga per il grafico; la nota si scrive dal campo nota del grafico.
 - È salvata in `watchlist.json` (e su GitHub, se configurato).
 
 ## Aggiungere nuovi setup

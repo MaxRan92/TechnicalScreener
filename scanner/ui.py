@@ -9,7 +9,7 @@ from .i18n import fmt_date, get_lang, t
 
 # Palette (coerente con .streamlit/config.toml e con il grafico)
 BG, PANEL, BORDER = "#0b1120", "#131c2e", "#1f2a3d"
-TEXT, MUTED = "#e2e8f0", "#94a3b8"
+TEXT, MUTED = "#e2e8f0", "#e2e8f0"   # niente testi grigi: anche quelli secondari sono chiari
 TEAL, GREEN, RED, ORANGE = "#2dd4bf", "#22c55e", "#ef4444", "#f59e0b"
 NEW_BG = "#3d3410"   # giallo scuro: titoli entrati nello screener nell'ultima seduta
 
@@ -80,7 +80,10 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 section[data-testid="stSidebar"] h2, section[data-testid="stSidebar"] h3 {{
   font-size: .7rem !important; text-transform: uppercase; letter-spacing: .12em; color: {MUTED} !important; font-weight: 600 !important;
   border-bottom: 1px solid {BORDER}; padding-bottom: 6px; margin-top: 10px; }}
-section[data-testid="stSidebar"] label p {{ font-size: .8rem; color: #cbd5e1; }}
+section[data-testid="stSidebar"] label p {{ font-size: .8rem; color: {TEXT}; }}
+/* testi segnaposto nei campi: chiari e leggibili */
+input::placeholder, textarea::placeholder {{ color: #cbd5e1 !important; opacity: 1 !important; }}
+[data-testid="stCaptionContainer"], [data-testid="stCaptionContainer"] p {{ color: {TEXT} !important; opacity: 1 !important; }}
 /* bottoni */
 .stButton button, .stDownloadButton button {{ font-weight: 600; font-size: .82rem; letter-spacing: .02em; }}
 /* caption */
