@@ -1,0 +1,117 @@
+# Setup Scanner
+
+Dashboard per trovare i titoli che soddisfano i tuoi setup tecnici (in primis: basi laterali lunghe pronte al breakout), con grafici disegnabili, grafici salvati e watchlist.
+
+**Costo: zero.** Dati gratuiti; gira sul tuo PC oppure online (vedi GUIDA-ONLINE.md).
+
+Come si usa, nella scheda **Scanner**:
+1. **Database prezzi** – la prima volta "Crea database" scarica 6 anni di storico (10–20 minuti). Poi basta "Aggiorna": scarica solo le sedute mancanti (circa un minuto) e aggiunge i titoli nuovi che rientrano nei filtri.
+2. **Esegui scanner** – scegli i setup salvati da eseguire; puoi rilanciarli quante volte vuoi senza riscaricare nulla.
+3. **Risultati** – per ogni setup: tabella (clicca una riga) e grafico con resistenza, supporto e target. L'ultimo scan resta visibile anche al riavvio (`results/latest.json`).
+
+## Fonti dati (gratuite)
+
+| Cosa | Fonte | Note |
+|---|---|---|
+| Elenco azioni USA + market cap | Nasdaq screener (`api.nasdaq.com`) | 1 chiamata, ~7.000 titoli NYSE/NASDAQ/AMEX, nessuna API key |
+| Prezzi e volumi storici daily | Yahoo Finance via `yfinance` | Prezzi aggiustati per split/dividendi. Gratuito ma non ufficiale: per uso personale va bene; ogni tanto Yahoo cambia qualcosa e serve `pip install -U yfinance` |
+| Grafici nella dashboard | KLineChart (open source, Apache 2.0), incluso nel progetto | Strumenti di disegno stile TradingView |
+
+Titoli europei: in `config/setups.yaml` usa `universe: {type: custom, tickers: [ENI.MI, ISP.MI, ...]}` (suffissi Yahoo: `.MI` Milano, `.PA` Parigi, `.DE` Xetra, `.L` Londra).
+
+Alternative gratuite se un giorno Yahoo dovesse dare problemi: Stooq (CSV storici), Tiingo e Alpha Vantage (free tier con API key, limiti di chiamate), Polygon/Massive (free tier: 5 chiamate/min, solo daily).
+
+## Database prezzi
+
+- File unico SQLite: `data_cache/prices.db` (circa 300 MB per 3.000 titoli × 6 anni), più una copia pronta per l'avvio veloce (`prices_snapshot.pkl`).
+- **Aggiornamento incrementale**: per ogni titolo riscarica gli ultimi ~10 giorni e aggiunge le sedute nuove. Una seduta salvata mentre il mercato era aperto viene sostituita con quella definitiva.
+- **Split e dividendi**: Yahoo rettifica all'indietro tutto lo storico. Se le sedute già salvate non coincidono più (oltre lo 0,2%), quel titolo viene riscaricato per intero in automatico.
+- Vengono seguiti i titoli che passano i filtri di liquidità dei setup salvati, più quelli in watchlist. I titoli non aggiornati da più di 10 giorni (es. delistati) vengono esclusi dallo scan. Le sedute più vecchie di 7 anni vengono eliminate.
+- "Opzioni database" → "Ricostruisci da zero" cancella e riscarica tutto (di norma non serve).
+
+## Setup principale: base laterale lunga pronta al breakout
+
+*"The longer the base, the higher in space."* Lo scanner cerca titoli fermi da molto tempo in un range orizzontale e con il prezzo vicino al tetto del range, oppure appena sopra (breakout in corso).
+
+1. **Liquidità**: volume medio 20 gg, controvalore medio, market cap e prezzo minimi.
+2. **Base orizzontale** (su barre settimanali):
+   - **resistenza** = 95° percentile dei massimi settimanali, **supporto** = 5° percentile dei minimi: un singolo spike non sposta i livelli;
+   - la base è **valida** se: inclinazione interna entro ±10%/anno, profondità (resistenza/supporto) tra 12% e 60%, resistenza e supporto testati almeno 2 volte ciascuno, almeno 3 oscillazioni supporto↔resistenza, al massimo 3 settimane uscite dal range di oltre il 3%;
+   - prova durate da 52 a 260 settimane e tiene **la base valida più lunga**;
+   - l'ultima settimana è esclusa dalla definizione della base: un breakout in corso non "rompe" la base, viene misurato rispetto alla resistenza.
+3. **Trigger**: prezzo tra −3% e +3% rispetto alla resistenza.
+4. **Classifica**: prima le basi più lunghe.
+
+Nei risultati trovi per ogni titolo: durata della base e data d'inizio, profondità, resistenza con la distanza percentuale, e il **target "measured move"** (resistenza + altezza della base) con il potenziale %.
+
+Filtri opzionali, disattivati di default:
+- `max_vol_dryup`: per esempio 0.8 = negli ultimi 4 weekly i volumi devono essere scesi sotto l'80% della media della base (i volumi che si prosciugano prima del breakout);
+- `min_prior_advance`: per esempio 0.30 = base preceduta da un rialzo di almeno il 30% (basi di continuazione alla O'Neil, invece che basi di "stage 1" dopo un ribasso).
+
+Test su dati simulati: le basi vere vengono trovate, mentre trend rialzisti, basi troppo corte e prezzo a metà range vengono scartati. Meno dell'1% dei random walk viene scambiato per una base.
+
+Il setup precedente "canale weekly vicino ai massimi 52w" è ancora nel config, disattivato (`enabled: false`): puoi riattivarlo dalla dashboard.
+
+## Installazione (10 minuti)
+
+Serve Python 3.12 (python.org, spuntando "Add python.exe to PATH"; oppure `winget install -e --id Python.Python.3.12 --scope user`).
+
+```bash
+python -m venv .venv
+.venv\Scripts\activate            # Mac/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+
+python -m tests.test_offline       # test della logica, senza internet
+streamlit run app.py               # dashboard su http://localhost:8501
+```
+
+Su Windows, le volte successive basta un doppio clic su `avvia.bat` (per chiudere la dashboard chiudi la finestra).
+
+## Versione online (facoltativa)
+
+L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tramite Google riservato alle persone che autorizzi e dati separati per ogni utente. I prezzi vengono aggiornati ogni sera da GitHub Actions. Istruzioni passo passo in **[GUIDA-ONLINE.md](GUIDA-ONLINE.md)**.
+
+## Grafici, disegni e "Grafici salvati"
+
+- Nella tabella dei risultati **clicca una riga**: il grafico sotto mostra quel titolo, con resistenza, supporto e target già tracciati (sono linee normali: puoi trascinarle o cancellarle).
+- **Barra degli strumenti a sinistra**: linea orizzontale, raggio orizzontale, trendline, raggio, canale parallelo, rettangolo, Fibonacci, linea di prezzo, linea verticale, testo (usa il testo del campo Nota); poi magnete, blocca, mostra/nascondi, elimina selezionato (anche con il tasto Canc) e cancella tutto.
+- **Salva grafico** salva disegni, nota e immagine nella scheda **Grafici salvati**: galleria con miniature, filtro, "Apri" (riapre il grafico con i prezzi aggiornati e i tuoi disegni; salvando di nuovo lo aggiorni) ed "Elimina".
+- Se un titolo ha già un grafico salvato, aprendolo dai risultati vengono ricaricati i tuoi ultimi disegni.
+- I salvataggi stanno in `saved_charts/`. Online (Streamlit Cloud) vengono anche salvati su GitHub, se hai configurato il token: così non si perdono quando l'app si riavvia.
+- I disegni non salvati si perdono quando cambi titolo o timeframe: salva prima.
+
+## Watchlist
+
+- Sopra ogni grafico (risultati dello scanner, grafico singolo, grafici salvati) c'è **Aggiungi alla watchlist**.
+- La scheda **Watchlist** ha la ricerca per nome per aggiungere titoli e una tabella con: ultimo prezzo, variazione del giorno, variazione da quando l'hai aggiunto, distanza dal massimo a 52 settimane, durata della base e distanza dalla resistenza (con i parametri del setup aperto a sinistra). Clicca una riga per il grafico; puoi scrivere una nota e rimuovere il titolo.
+- È salvata in `watchlist.json` (e su GitHub, se configurato).
+
+## Aggiungere nuovi setup
+
+- **Dalla dashboard**: "Duplica" un setup, cambia nome e parametri, aggiungi/rimuovi condizioni.
+- **Nuove condizioni** (es. RSI, breakout di volume, pattern): in `scanner/setups.py` scrivi una funzione e decorala con `@condition("nome", {...parametri...})`. La dashboard genera automaticamente i controlli. Già presenti: `lateral_base`, `near_52w_high`, `weekly_channel`, `above_sma`, `volume_surge`.
+
+## Struttura
+
+```
+app.py                  dashboard Streamlit
+avvia.bat               avvio con doppio clic (Windows)
+config/setups.yaml      parametri dei setup (li modifica la dashboard)
+scanner/data.py         universo titoli, download singolo, ricerca ticker
+scanner/pricedb.py      database prezzi SQLite (data_cache/prices.db)
+scanner/indicators.py   weekly, base laterale, canale, massimi 52w, liquidità
+scanner/setups.py       condizioni combinabili (registro)
+scanner/scan.py         motore dello scan
+scanner/chart_widget.py grafico interattivo con disegni (componente in scanner/chart_component/)
+scanner/saved.py        grafici salvati (saved_charts/)
+scanner/watchlist.py    watchlist (watchlist.json)
+scanner/ui.py           stile della dashboard
+scanner/storage.py      dove si salvano i dati utente (cartella locale o GitHub)
+scanner/remote.py       prezzi online (release GitHub) e avvio dell'aggiornamento
+update_prices.py        aggiornamento prezzi da riga di comando (usato da GitHub Actions)
+.github/workflows/      aggiornamento serale automatico (versione online)
+GUIDA-ONLINE.md         come pubblicare l'app
+.streamlit/config.toml  tema scuro
+```
+
+> Strumento di screening tecnico, non costituisce raccomandazione d'investimento.

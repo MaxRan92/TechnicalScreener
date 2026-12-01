@@ -1,0 +1,68 @@
+# Configurazione dei setup. La dashboard legge e scrive questo file.
+# Percentuali espresse come frazioni: 0.03 = 3%.
+
+universe:
+  type: us_all          # us_all = tutte le azioni USA (NYSE/NASDAQ/AMEX), gratis dal Nasdaq screener
+  # type: custom
+  # tickers: [ENI.MI, ISP.MI, UCG.MI, STLAM.MI]   # titoli italiani: suffisso .MI
+
+setups:
+  - name: Base laterale lunga pronta al breakout
+    enabled: true
+    filters:
+      min_avg_volume: 500000          # azioni/giorno, media 20 sedute
+      min_avg_dollar_volume: 10000000 # $/giorno
+      min_market_cap: 2000000000      # 2 mld $
+      min_price: 5
+      min_history_days: 400
+    conditions:
+      - type: lateral_base
+        params:
+          min_weeks: 52               # base di almeno 1 anno
+          max_weeks: 260              # cerca fino a 5 anni: riporta la base valida più lunga
+          step_weeks: 2
+          exclude_recent_weeks: 1     # l'ultima settimana non entra nella base (può essere il breakout)
+          max_slope_annual: 0.10      # base orizzontale: inclinazione interna entro ±10%/anno
+          min_depth_pct: 0.12         # profondità (resistenza/supporto) tra 12%...
+          max_depth_pct: 0.60         # ...e 60%
+          min_res_touches: 2          # la resistenza è stata testata almeno 2 volte
+          min_sup_touches: 2
+          min_swings: 3               # oscillazioni supporto<->resistenza (3 = R-S-R-S); più alto = basi più "pulite"
+          max_violations: 3           # settimane uscite dalla base oltre la tolleranza
+          tolerance_pct: 0.03
+          max_below_res_pct: 0.03     # prezzo entro il 3% sotto la resistenza...
+          max_above_res_pct: 0.03     # ...oppure breakout appena avvenuto (max 3% sopra)
+          max_vol_dryup: 0            # es. 0.8 = volumi ultime 4 sett. < 80% della media della base (0 = ignora)
+          min_prior_advance: 0        # es. 0.30 = base preceduta da un rialzo ≥30% (0 = ignora)
+    sort_by: base_weeks               # prima le basi più lunghe
+    sort_ascending: false
+
+  - name: Canale weekly > 1 anno vicino ai massimi 52w
+    enabled: false
+    filters:
+      min_avg_volume: 500000          # azioni/giorno, media 20 sedute
+      min_avg_dollar_volume: 10000000 # $/giorno
+      min_market_cap: 2000000000      # 2 mld $
+      min_price: 5
+      min_history_days: 400
+    conditions:
+      - type: near_52w_high
+        params:
+          max_distance_pct: 0.03      # entro il 3% dal massimo a 52 settimane
+          use_close: false
+      - type: weekly_channel
+        params:
+          min_weeks: 52               # canale da almeno 1 anno
+          max_weeks: 156              # cerca fino a 3 anni (riporta il più lungo valido)
+          step_weeks: 4
+          min_touches: 2              # contatti distinti su ciascun bordo
+          min_swings: 4               # alternanze alto<->basso: è la "severità" principale (3 = più risultati, 5 = più puliti)
+          max_violations: 3           # settimane uscite oltre la tolleranza
+          tolerance_pct: 0.03
+          min_width_pct: 0.10         # canale ampio almeno il 10%...
+          max_width_pct: 0.60         # ...e non più del 60% (sopra è solo rumore)
+          min_slope_annual: -0.05     # da laterale (~0%) ...
+          max_slope_annual: 0.80      # ... a rialzista
+          min_position: 0.75          # prezzo nella parte alta del canale
+    sort_by: dist_52w_high
+    sort_ascending: true
