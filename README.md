@@ -27,7 +27,7 @@ Alternative gratuite se un giorno Yahoo dovesse dare problemi: Stooq (CSV storic
 - **Aggiornamento incrementale**: per ogni titolo riscarica gli ultimi ~10 giorni e aggiunge le sedute nuove. Una seduta salvata mentre il mercato era aperto viene sostituita con quella definitiva.
 - **Split e dividendi**: Yahoo rettifica all'indietro tutto lo storico. Se le sedute già salvate non coincidono più (oltre lo 0,2%), quel titolo viene riscaricato per intero in automatico.
 - Vengono seguiti i titoli che passano i filtri di liquidità dei setup salvati, più quelli in watchlist. I titoli non aggiornati da più di 10 giorni (es. delistati) vengono esclusi dallo scan. Le sedute più vecchie di 7 anni vengono eliminate.
-- "Opzioni database" → "Ricostruisci da zero" cancella e riscarica tutto (di norma non serve).
+- Nello scanner, in una sola riga: **Aggiorna database prezzi** (sotto, data dell'ultimo aggiornamento), **Opzioni** (titoli nuovi, limite, "Ricostruisci da zero", che di norma non serve), **Setup da eseguire** ed **Esegui scanner**. Online i prezzi si aggiornano da soli ogni sera; il pulsante di aggiornamento lo vede solo l'amministratore.
 
 ## Setup principale: base laterale lunga pronta al breakout
 
@@ -40,9 +40,11 @@ Alternative gratuite se un giorno Yahoo dovesse dare problemi: Stooq (CSV storic
    - prova durate da 52 a 260 settimane e tiene **la base valida più lunga**;
    - l'ultima settimana è esclusa dalla definizione della base: un breakout in corso non "rompe" la base, viene misurato rispetto alla resistenza.
 3. **Trigger**: prezzo tra −3% e +3% rispetto alla resistenza.
-4. **Classifica**: prima le basi più lunghe.
+4. **Classifica**: prima i segnali più recenti (vedi sotto); a parità di data, le basi più lunghe.
 
-Nei risultati trovi per ogni titolo: durata della base e data d'inizio, profondità, resistenza con la distanza percentuale, e il **target "measured move"** (resistenza + altezza della base) con il potenziale %.
+**Data segnale** (prima colonna dei risultati): la seduta in cui il titolo è entrato nello screener, cioè la prima della serie ininterrotta, fino all'ultima, in cui il titolo passa il setup. Si ricava rieseguendo il setup sulle sedute precedenti, all'indietro, fino a un anno. I titoli entrati nell'ultima seduta sono evidenziati in **giallo scuro**.
+
+Nei risultati trovi anche, per ogni titolo: durata della base e data d'inizio, profondità, resistenza con la distanza percentuale, e il **target "measured move"** (resistenza + altezza della base) con il potenziale %.
 
 Filtri opzionali, disattivati di default:
 - `max_vol_dryup`: per esempio 0.8 = negli ultimi 4 weekly i volumi devono essere scesi sotto l'80% della media della base (i volumi che si prosciugano prima del breakout);

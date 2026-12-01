@@ -91,7 +91,58 @@ def evaluate(symbol: str, daily: pd.DataFrame, setup: dict, meta: dict | None = 
     return row
 
 
-def run_setup(setup: dict, prices: dict[str, pd.DataFrame], universe: pd.DataFrame | None = None) -> pd.DataFrame:
+SIGNAL_LOOKBACK = 250   # sedute (circa un anno) entro cui cercare l'ingresso nello screener
+
+
+def signal_date(symbol: str, daily: pd.DataFrame, setup: dict, meta: dict | None = None,
+                max_days: int = SIGNAL_LOOKBACK) -> pd.Timestamp:
+    """Data del segnale: la prima seduta della serie ininterrotta (fino all'ultima) in cui il titolo
+    passa il setup, cioè il giorno in cui sarebbe entrato nello screener eseguendolo ogni sera."""
+    n = len(daily)
+    first = daily.index[-1]
+    with ind.reuse_base_choice():
+        for k in range(1, min(max_days, n - 1) + 1):
+            try:
+                ok = evaluate(symbol, daily.iloc[: n - k], setup, meta) is not None
+            except Exception:
+                ok = False
+            if not ok:
+                break
+            first = daily.index[n - k - 1]
+    return first
+
+
+def add_signal_dates(res: pd.DataFrame, setup: dict, prices: dict[str, pd.DataFrame],
+                     universe: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Aggiunge la colonna signal_date (AAAA-MM-GG) e ordina: prima i segnali più recenti."""
+    if res.empty:
+        return res
+    meta_by_sym = universe.set_index("symbol").to_dict("index") if universe is not None and len(universe) else {}
+    res = res.copy()
+    res["signal_date"] = [
+        str(signal_date(sym, prices[sym], setup, meta_by_sym.get(sym)).date()) if sym in prices else None
+        for sym in res["symbol"]
+    ]
+    return sort_results(res, setup)
+
+
+def sort_results(res: pd.DataFrame, setup: dict) -> pd.DataFrame:
+    """Data del segnale dalla più recente; a parità, l'ordinamento del setup (es. basi più lunghe)."""
+    keys, asc = [], []
+    if "signal_date" in res:
+        keys.append("signal_date")
+        asc.append(False)
+    sort = setup.get("sort_by", "dist_52w_high")
+    if sort in res:
+        keys.append(sort)
+        asc.append(setup.get("sort_ascending", True))
+    if keys:
+        res = res.sort_values(keys, ascending=asc, na_position="last")
+    return res.reset_index(drop=True)
+
+
+def run_setup(setup: dict, prices: dict[str, pd.DataFrame], universe: pd.DataFrame | None = None,
+              signal_dates: bool = True) -> pd.DataFrame:
     meta_by_sym = {}
     if universe is not None and len(universe):
         meta_by_sym = universe.set_index("symbol").to_dict("index")
@@ -107,10 +158,9 @@ def run_setup(setup: dict, prices: dict[str, pd.DataFrame], universe: pd.DataFra
     res = pd.DataFrame(rows)
     if res.empty:
         return res
-    sort = setup.get("sort_by", "dist_52w_high")
-    if sort in res:
-        res = res.sort_values(sort, ascending=setup.get("sort_ascending", True))
-    return res.reset_index(drop=True)
+    if signal_dates:
+        return add_signal_dates(res, setup, prices, universe)
+    return sort_results(res, setup)
 
 
 def public_columns(df: pd.DataFrame) -> pd.DataFrame:

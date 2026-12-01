@@ -6,6 +6,7 @@ Testi dell'interfaccia in inglese e italiano: scanner/i18n.py
 from __future__ import annotations
 
 import copy
+import html
 import json
 from pathlib import Path
 
@@ -16,7 +17,8 @@ import yaml
 from scanner import chart_widget, data, drawings, i18n, pricedb, remote, saved, ui, watchlist
 from scanner import indicators as ind
 from scanner.i18n import fmt_date, fmt_ts, n_tickers, t
-from scanner.scan import load_user_config, loosest_filters, public_columns, run_setup, save_user_config
+from scanner.scan import (add_signal_dates, load_user_config, loosest_filters, public_columns, run_setup,
+                          save_user_config)
 from scanner.storage import GitHubStore, LocalStore, user_folder
 from scanner.setups import CONDITION_LABELS, CONDITIONS, PARAM_SPECS
 
@@ -235,9 +237,10 @@ def chart_with_drawings(daily: pd.DataFrame, sym: str, ov, tf: str, key: str) ->
 
 
 def clickable_table(view: pd.DataFrame, styled, key: str) -> int:
-    """Tabella in cui basta cliccare una cella qualsiasi per selezionare la riga. Ritorna l'indice."""
+    """Tabella in cui basta cliccare una cella qualsiasi per selezionare la riga (senza la colonna di
+    caselle di selezione). Ritorna l'indice."""
     event = st.dataframe(styled, width="stretch", hide_index=True, on_select="rerun",
-                         selection_mode=["single-row", "single-cell"], key=f"tbl_{key}", placeholder="–")
+                         selection_mode="single-cell", key=f"tbl_{key}", placeholder="–")
     sel = event.selection if event else None
     cands = []
     if sel is not None:
@@ -380,9 +383,43 @@ if "scan" not in st.session_state:
     except Exception:
         pass
 
+
+
+def save_scan(meta: dict, results: dict) -> None:
+    try:
+        STORE.write_text(RESULTS_FILE, json.dumps({**meta, "results": {k: public_columns(v).to_dict("records")
+                                                                      for k, v in results.items()}}, default=str),
+                         "Ultimo scan")
+    except Exception as e:
+        st.warning(t("run.not_saved", e=e))
+
+
 prices_meta = {"n": len(PRICES), "last_date": db_stats["last_date"], "downloaded_at": db_stats["updated_at"] or ""} \
     if PRICES else None
 scan_state = st.session_state.get("scan")
+# risultati salvati prima che esistesse la data del segnale: la calcolo una volta
+if scan_state and PRICES:
+    _missing = [k for k, df in scan_state["results"].items() if len(df) and "signal_date" not in df]
+    if _missing:
+        with st.spinner(t("res.signals_spinner")):
+            for k in _missing:
+                _stp = next((s for s in cfg["setups"] if s["name"] == k), None)
+                if _stp:
+                    scan_state["results"][k] = add_signal_dates(scan_state["results"][k], _stp, PRICES, UNIVERSE)
+        save_scan(scan_state["meta"], scan_state["results"])
+LATEST = str((scan_state or {}).get("meta", {}).get("date") or (prices_meta or {}).get("last_date") or "")[:10]
+
+
+def new_today_text(n: int) -> str:
+    return t("res.new_today_1" if n == 1 else "res.new_today", n=n)
+
+
+def new_today(res: pd.DataFrame) -> pd.Series:
+    """Titoli entrati nello screener nell'ultima seduta."""
+    if res.empty or "signal_date" not in res or not LATEST:
+        return pd.Series(False, index=res.index)
+    return res["signal_date"].astype(str).str[:10] == LATEST
+
 all_rows = pd.concat([df for df in (scan_state or {}).get("results", {}).values() if len(df)], ignore_index=True) \
     if scan_state and any(len(df) for df in scan_state["results"].values()) else pd.DataFrame()
 
@@ -403,7 +440,7 @@ st.html(ui.kpis([
      t("kpi.prices_sub", n=n_tickers(prices_meta["n"]), ts=fmt_ts(prices_meta["downloaded_at"])) if prices_meta
      else t("kpi.db_empty"), ui.TEAL),
     (t("kpi.signals"), str(len(all_rows)),
-     t("hdr.scan_at", ts=fmt_ts(scan_state["meta"]["run_at"])) if scan_state else t("kpi.no_scan"), ui.TEAL),
+     new_today_text(int(new_today(all_rows).sum())) if scan_state else t("kpi.no_scan"), ui.TEAL),
     (t("kpi.breakouts"), str(int((dist > 0).sum())), t("kpi.breakouts_sub"), ui.GREEN),
     (t("kpi.near"), str(int(((dist >= -0.03) & (dist <= 0)).sum())), t("kpi.near_sub"), ui.ORANGE),
     (t("kpi.watch"), str(len(watchlist.load(STORE))), t("kpi.watch_sub"), "#3b82f6"),
@@ -491,7 +528,7 @@ def show_results(res: pd.DataFrame, prices: dict | None, key: str, res_setup: di
     if res.empty:
         st.info(t("res.none"))
         return
-    view, styled = ui.pretty(public_columns(res))
+    view, styled = ui.pretty(public_columns(res), highlight=res.index[new_today(res)])
     st.caption(t("res.click"))
     i = clickable_table(view, styled, key)
     row = res.iloc[i]
@@ -511,8 +548,6 @@ def show_results(res: pd.DataFrame, prices: dict | None, key: str, res_setup: di
 # Scheda Scanner: 1. database prezzi  ·  2. esecuzione dei setup  ·  3. risultati
 # --------------------------------------------------------------------------- #
 with tab_scan:
-    st.html(ui.section(t("sec.db")))
-
     def run_update(add_new: bool = True, new_limit: int = 0, rebuild: bool = False):
         """Aggiorna (o crea) il database: solo le sedute mancanti per i titoli già presenti,
         storico completo per quelli nuovi."""
@@ -541,15 +576,27 @@ with tab_scan:
         db_prices.clear()
         st.rerun()
 
-    if CLOUD:
-        if not PRICES:
-            st.info(t("db.cloud_missing"))
-        else:
-            st.caption(t("db.cloud_stats", n=f"{db_stats['n_symbols']:,}", rows=rows_text(db_stats["n_rows"]),
-                         last=fmt_date(db_stats["last_date"]), ts=fmt_ts(db_stats["updated_at"] or "")))
-        if IS_ADMIN:
-            a1, a2 = st.columns([4, 1.2], vertical_alignment="center")
-            run_info = cloud_last_run()
+    # ------------------------------------------------------------------ una riga: prezzi · setup · esegui
+    do_update = None
+    last_txt = html.escape(t("ctl.last_update", ts=fmt_ts(db_stats["updated_at"] or ""),
+                             last=fmt_date(db_stats["last_date"]))) if db_stats["n_symbols"] else ""
+    c_db, c_set, c_run = st.columns([2.3, 4, 1.3], vertical_alignment="top")
+    with c_db.container(gap=None):
+        st.html(ui.ctl_label())
+        if CLOUD:
+            if IS_ADMIN:
+                if st.button(t("ctl.update_db"), width="stretch", key="btn_dispatch", help=t("run.now_help")):
+                    try:
+                        remote.dispatch_update(GH_REPO, GH_TOKEN)
+                        cloud_last_run.clear()
+                        cloud_stamp.clear()
+                        st.toast(t("run.started"))
+                    except Exception as e:
+                        st.error(t("run.err", e=e))
+            else:
+                st.html(f'<div class="ctl-label" style="margin:.45rem 0 0">{html.escape(t("ctl.db"))}</div>')
+            sub = last_txt + " · " + html.escape(t("ctl.auto")) if PRICES else html.escape(t("db.cloud_missing"))
+            run_info = cloud_last_run() if IS_ADMIN else None
             if run_info:
                 if run_info["status"] == "completed":
                     stato = t({"success": "run.completed", "failure": "run.failed", "cancelled": "run.cancelled"}
@@ -558,72 +605,67 @@ with tab_scan:
                     stato = t(f"run.{run_info['status']}")
                 else:
                     stato = run_info["status"]
-                a1.caption(t("run.info", state=stato, ts=fmt_ts(run_info["started"]), url=run_info["url"]))
-            if a2.button(t("run.now"), width="stretch", key="btn_dispatch", help=t("run.now_help")):
-                try:
-                    remote.dispatch_update(GH_REPO, GH_TOKEN)
-                    cloud_last_run.clear()
-                    cloud_stamp.clear()
-                    st.toast(t("run.started"))
-                except Exception as e:
-                    st.error(t("run.err", e=e))
-    elif not db_stats["n_symbols"]:
-        st.caption(t("db.empty"))
-        p1, p2 = st.columns([4, 1.2], vertical_alignment="bottom")
-        limit = p1.slider(t("db.limit"), 0, 3000, 0, 100, key="db_limit")
-        if p2.button(t("db.create"), type="primary", width="stretch", key="btn_build"):
-            run_update(new_limit=limit)
-    else:
-        p1, p2 = st.columns([4, 1.2], vertical_alignment="center")
-        p1.caption(t("db.local_stats", n=f"{db_stats['n_symbols']:,}", rows=rows_text(db_stats["n_rows"]),
-                     mb=f"{max(db_stats['size_mb'], 0.1):,.0f}", last=fmt_date(db_stats["last_date"]),
-                     ts=fmt_ts(db_stats["updated_at"] or "")))
-        if p2.button(t("db.update"), type="primary", width="stretch", key="btn_update", help=t("db.update_help")):
-            run_update()
-        with st.expander(t("db.options")):
-            o1, o2 = st.columns(2)
-            add_new = o1.toggle(t("db.add_new"), True, key="db_add_new")
-            new_limit = o1.number_input(t("db.new_limit"), 0, 5000, 0, 100, key="db_new_limit")
-            if o1.button(t("db.update_opts"), key="btn_update_opts"):
-                run_update(add_new=add_new, new_limit=int(new_limit))
-            o2.caption(t("db.rebuild_note"))
-            with o2.popover(t("db.rebuild")):
-                st.write(t("db.rebuild_q"))
-                if st.button(t("db.confirm"), type="primary", key="btn_rebuild"):
-                    run_update(rebuild=True)
+                sub += "<br>" + t("ctl.run_info", state=html.escape(stato), ts=html.escape(fmt_ts(run_info["started"])),
+                                  url=html.escape(run_info["url"], quote=True))
+            st.html(ui.ctl_sub(sub))
+        else:
+            b1, b2 = st.columns([2.4, 1], gap="xsmall")
+            empty = not db_stats["n_symbols"]
+            if b1.button(t("ctl.create_db") if empty else t("ctl.update_db"), type="primary", width="stretch",
+                         key="btn_update", help=t("db.empty") if empty else t("db.update_help")):
+                do_update = {}
+            with b2.popover(t("ctl.options"), width="stretch"):
+                if empty:
+                    st.caption(t("db.empty"))
+                    limit = st.slider(t("db.limit"), 0, 3000, 0, 100, key="db_limit")
+                    if st.button(t("ctl.create_db"), type="primary", key="btn_build"):
+                        do_update = {"new_limit": limit}
+                else:
+                    st.caption(t("ctl.stats", n=n_tickers(db_stats["n_symbols"]), rows=rows_text(db_stats["n_rows"]),
+                                 mb=f"{max(db_stats['size_mb'], 0.1):,.0f}"))
+                    add_new = st.toggle(t("db.add_new"), True, key="db_add_new")
+                    new_limit = st.number_input(t("db.new_limit"), 0, 5000, 0, 100, key="db_new_limit")
+                    if st.button(t("db.update_opts"), key="btn_update_opts"):
+                        do_update = {"add_new": add_new, "new_limit": int(new_limit)}
+                    st.divider()
+                    st.caption(t("db.rebuild_note"))
+                    sure = st.checkbox(t("ctl.rebuild_sure"), key="db_rebuild_sure")
+                    if st.button(t("db.rebuild"), disabled=not sure, key="btn_rebuild"):
+                        do_update = {"rebuild": True}
+            st.html(ui.ctl_sub(last_txt or html.escape(t("ctl.db_empty"))))
+    with c_set.container(gap=None):
+        st.html(ui.ctl_label(t("run.setups")))
+        default_sel = [s["name"] for s in setups_now if s.get("enabled", True)] or [setups_now[0]["name"]]
+        chosen = st.multiselect(t("run.setups"), list(setups_by_name), default=default_sel, key="run_setups",
+                                label_visibility="collapsed")
+    with c_run.container(gap=None):
+        st.html(ui.ctl_label())
+        run = st.button(t("run.btn"), type="primary", width="stretch", disabled=not (prices_meta and chosen),
+                        key="btn_run", help=t("run.note"))
 
-    # ------------------------------------------------------------------ 2. setup
-    st.html(ui.section(t("sec.run")))
-    r1, r2 = st.columns([4, 1.2], vertical_alignment="bottom")
-    default_sel = [s["name"] for s in setups_now if s.get("enabled", True)] or [setups_now[0]["name"]]
-    chosen = r1.multiselect(t("run.setups"), list(setups_by_name), default=default_sel, key="run_setups")
-    run = r2.button(t("run.btn"), type="primary", width="stretch", disabled=not (prices_meta and chosen), key="btn_run")
-    st.caption(t("run.note"))
+    if do_update is not None:
+        run_update(**do_update)
     if run:
-        prices = PRICES
-        univ = UNIVERSE
         results = {}
         with st.spinner(t("run.spinner")):
             for name in chosen:
-                results[name] = run_setup(setups_by_name[name], prices, univ)
+                results[name] = run_setup(setups_by_name[name], PRICES, UNIVERSE)
         meta = {"run_at": pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds"), "date": prices_meta["last_date"]}
         st.session_state["scan"] = {"meta": meta, "results": results}
-        try:
-            STORE.write_text(RESULTS_FILE, json.dumps({**meta, "results": {k: public_columns(v).to_dict("records")
-                                                                          for k, v in results.items()}}, default=str),
-                             "Ultimo scan")
-        except Exception as e:
-            st.warning(t("run.not_saved", e=e))
+        save_scan(meta, results)
         st.rerun()
 
-    # ------------------------------------------------------------------ 3. risultati
+    # ------------------------------------------------------------------ risultati
     if scan_state:
         st.html(ui.section(t("sec.results", ts=fmt_ts(scan_state["meta"]["run_at"]),
                              d=fmt_date(scan_state["meta"].get("date", "")))))
-        prices = PRICES
         for name, res in scan_state["results"].items():
-            st.html(ui.section(t("sec.setup_n", name=name, n=n_tickers(len(res)))))
-            show_results(res, prices, f"scan_{name}", setups_by_name.get(name, setup))
+            k_new = int(new_today(res).sum())
+            title = t("sec.setup_n", name=name, n=n_tickers(len(res)))
+            if k_new:
+                title += "  ·  " + new_today_text(k_new)
+            st.html(ui.section(title))
+            show_results(res, PRICES, f"scan_{name}", setups_by_name.get(name, setup))
 
 # --------------------------------------------------------------------------- #
 # Scheda Grafico: ricerca per nome o ticker

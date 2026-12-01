@@ -201,18 +201,28 @@ class Base:
         return d
 
 
-def fit_base(weekly: pd.DataFrame, weeks: int, p: dict) -> Base | None:
+def _week_arrays(weekly: pd.DataFrame) -> dict:
+    """Colonne settimanali come array numpy (molto più veloce che affettare il DataFrame a ogni prova)."""
+    return {"h": weekly["High"].to_numpy(dtype=float), "l": weekly["Low"].to_numpy(dtype=float),
+            "c": weekly["Close"].to_numpy(dtype=float), "v": weekly["Volume"].to_numpy(dtype=float),
+            "idx": weekly.index}
+
+
+def fit_base(weekly: pd.DataFrame, weeks: int, p: dict, arrays: dict | None = None) -> Base | None:
     """Base orizzontale sulle `weeks` settimane che precedono le ultime `exclude_recent_weeks`.
 
     Le settimane più recenti sono escluse dalla definizione della base, così un breakout
     in corso non "rompe" la base: viene invece misurato rispetto alla resistenza.
     """
+    a = arrays if arrays is not None else _week_arrays(weekly)
+    n_all = len(a["c"])
     excl = int(p.get("exclude_recent_weeks", 1))
-    if len(weekly) < weeks + excl:
+    if n_all < weeks + excl:
         return None
-    w = weekly.iloc[len(weekly) - excl - weeks : len(weekly) - excl] if excl else weekly.tail(weeks)
+    s, e = n_all - excl - weeks, n_all - excl
+    hh, lo, cc, vv = a["h"][s:e], a["l"][s:e], a["c"][s:e], a["v"][s:e]
     q = p.get("quantile", 0.95)
-    lh, ll = np.log(w["High"].to_numpy()), np.log(w["Low"].to_numpy())
+    lh, ll = np.log(hh), np.log(lo)
     top, bot = float(np.quantile(lh, q)), float(np.quantile(ll, 1 - q))
     height = top - bot
     if height <= 0:
@@ -224,26 +234,25 @@ def fit_base(weekly: pd.DataFrame, weeks: int, p: dict) -> Base | None:
     res_t = _count_touches(lh - top, 0.0, band, True, gap)
     sup_t = _count_touches(ll - bot, 0.0, band, False, gap)
     swings = _count_swings(lh, ll, top, bot, band)
-    x = np.arange(len(w), dtype=float)
-    typical = np.log((w["High"] + w["Low"] + w["Close"]).to_numpy() / 3.0)
+    x = np.arange(len(cc), dtype=float)
+    typical = np.log((hh + lo + cc) / 3.0)
     slope = float(np.exp(np.polyfit(x, typical, 1)[0] * 52) - 1)
 
-    close = float(weekly["Close"].iloc[-1])
+    close = float(a["c"][-1])
     resistance, support = float(np.exp(top)), float(np.exp(bot))
-    recent_vol = float(weekly["Volume"].tail(4).mean())
-    base_vol = float(w["Volume"].mean())
+    recent_vol = float(np.nanmean(a["v"][-4:]))
+    base_vol = float(np.nanmean(vv))
     # rialzo che precede la base (per basi "di continuazione" alla O'Neil)
     pw = int(p.get("prior_weeks", 26))
-    start_i = len(weekly) - excl - weeks
     prior = float("nan")
-    if start_i - pw >= 0:
-        prior = float(weekly["Close"].iloc[start_i] / weekly["Low"].iloc[start_i - pw : start_i].min() - 1)
+    if s - pw >= 0:
+        prior = float(a["c"][s] / np.nanmin(a["l"][s - pw : s]) - 1)
     return Base(
-        weeks=len(w), resistance=resistance, support=support, depth_pct=float(np.exp(height) - 1),
+        weeks=len(cc), resistance=resistance, support=support, depth_pct=float(np.exp(height) - 1),
         slope_annual=slope, res_touches=res_t, sup_touches=sup_t, swings=swings, violations=violations,
         dist_to_res=close / resistance - 1, vol_dryup=recent_vol / base_vol if base_vol > 0 else float("nan"),
         prior_advance=prior, target=resistance * (resistance / support),
-        start=w.index[0], end=w.index[-1],
+        start=a["idx"][s], end=a["idx"][e - 1],
     )
 
 
@@ -258,13 +267,42 @@ def base_is_valid(b: Base, p: dict) -> bool:
     )
 
 
+# Durante il calcolo della data del segnale lo stesso titolo viene valutato sulle sedute passate:
+# finché le settimane complete sono le stesse, la base scelta non cambia (cambiano solo prezzo e volumi
+# recenti), quindi la scelta della durata viene ricordata e si rifà un solo calcolo invece di ~100.
+_BASE_MEMO: dict | None = None
+
+
+class reuse_base_choice:
+    """Contesto per valutare UN titolo su più date: ricorda la base scelta per ogni settimana."""
+
+    def __enter__(self):
+        global _BASE_MEMO
+        _BASE_MEMO = {}
+        return self
+
+    def __exit__(self, *exc):
+        global _BASE_MEMO
+        _BASE_MEMO = None
+
+
 def longest_base(weekly: pd.DataFrame, p: dict) -> Base | None:
     """La base valida più lunga tra min_weeks e max_weeks: 'the longer the base, the higher in space'."""
+    excl = int(p.get("exclude_recent_weeks", 1))
     min_w, step = int(p.get("min_weeks", 52)), int(p.get("step_weeks", 2))
-    max_w = int(min(p.get("max_weeks", 260), len(weekly) - int(p.get("exclude_recent_weeks", 1))))
+    max_w = int(min(p.get("max_weeks", 260), len(weekly) - excl))
+    a = _week_arrays(weekly)
+    key = None
+    if _BASE_MEMO is not None and excl >= 1 and len(weekly) > excl:
+        key = (len(weekly), weekly.index[-excl - 1], repr(sorted(p.items())))
+        if key in _BASE_MEMO:
+            n = _BASE_MEMO[key]
+            return fit_base(weekly, n, p, a) if n else None
     best = None
     for n in range(min_w, max_w + 1, step):
-        b = fit_base(weekly, n, p)
+        b = fit_base(weekly, n, p, a)
         if b is not None and base_is_valid(b, p):
             best = b
+    if key is not None:
+        _BASE_MEMO[key] = best.weeks if best is not None else 0
     return best

@@ -27,7 +27,6 @@ MONTHS = {
 # chiave -> (inglese, italiano)
 S: dict[str, tuple[str, str]] = {
     # ---------------------------------------------------------------- generale
-    "lang.label": ("Language", "Lingua"),
     "tf.W": ("Weekly", "Settimanale"),
     "tf.D": ("Daily", "Giornaliero"),
     "err.config": ("Incomplete configuration: the [github] section with repo and token is missing from the secrets.",
@@ -138,8 +137,22 @@ S: dict[str, tuple[str, str]] = {
     "wl.note": ("Note", "Nota"),
     "wl.note_ph": ("Note on this ticker (Enter to save)", "Nota su questo titolo (Invio per salvare)"),
 
-    # ---------------------------------------------------------------- scanner: 1. database
-    "sec.db": ("1  ·  Price database", "1  ·  Database prezzi"),
+    # ---------------------------------------------------------------- scanner: riga dei comandi
+    "ctl.update_db": ("Update price database", "Aggiorna database prezzi"),
+    "ctl.create_db": ("Create price database", "Crea database prezzi"),
+    "ctl.options": ("Options", "Opzioni"),
+    "ctl.db": ("Price database", "Database prezzi"),
+    "ctl.last_update": ("Last update {ts} · prices to {last}", "Ultimo aggiornamento {ts} · prezzi al {last}"),
+    "ctl.auto": ("auto-updated every evening after the US close", "aggiornato in automatico ogni sera"),
+    "ctl.db_empty": ("Database empty: the first download takes 10–20 minutes",
+                     "Database vuoto: il primo scarico richiede 10–20 minuti"),
+    "ctl.stats": ("{n}  ·  {rows}  ·  {mb} MB", "{n}  ·  {rows}  ·  {mb} MB"),
+    "ctl.rebuild_sure": ("Yes, delete the database and download everything again",
+                         "Sì, cancella il database e riscarica tutto"),
+    "ctl.run_info": ('Last automatic run: {state}, started {ts} · <a href="{url}" target="_blank">details on GitHub</a>',
+                     'Ultimo aggiornamento automatico: {state}, avviato il {ts} · <a href="{url}" target="_blank">dettagli su GitHub</a>'),
+
+    # ---------------------------------------------------------------- scanner: database
     "db.updating": ("Updating the price database…", "Aggiorno il database prezzi…"),
     "db.universe": ("Ticker list and market caps…", "Elenco titoli e market cap…"),
     "db.followed": ("{n} tickers to track (setup liquidity filters + watchlist, saved charts and drawings).",
@@ -159,21 +172,12 @@ S: dict[str, tuple[str, str]] = {
                          "“Aggiorna prezzi” (update prices) workflow on GitHub (20–30 minutes).",
                          "Il database prezzi online non è ancora disponibile: viene creato dal primo avvio del workflow "
                          "«Aggiorna prezzi» su GitHub (20–30 minuti)."),
-    "db.cloud_stats": ("{n} tickers  ·  {rows}  ·  last session {last}  ·  updated {ts}  ·  updated automatically "
-                       "every evening (Mon–Fri) after the US close",
-                       "{n} titoli  ·  {rows}  ·  ultima seduta {last}  ·  aggiornato il {ts}  ·  aggiornamento "
-                       "automatico ogni sera (lun–ven) dopo la chiusura USA"),
-    "db.local_stats": ("{n} tickers  ·  {rows}  ·  {mb} MB  ·  last session {last}  ·  updated {ts}",
-                       "{n} titoli  ·  {rows}  ·  {mb} MB  ·  ultima seduta {last}  ·  aggiornato il {ts}"),
     "run.completed": ("completed", "completato"),
     "run.failed": ("failed", "fallito"),
     "run.cancelled": ("cancelled", "annullato"),
     "run.finished": ("finished", "terminato"),
     "run.in_progress": ("in progress", "in corso"),
     "run.queued": ("queued", "in coda"),
-    "run.info": ("Last automatic update: {state}, started {ts}  ·  [details on GitHub]({url})",
-                 "Ultimo aggiornamento automatico: {state}, avviato il {ts}  ·  [dettagli su GitHub]({url})"),
-    "run.now": ("Update now", "Aggiorna ora"),
     "run.now_help": ("Starts the update on GitHub right away (visible to the administrator only)",
                      "Avvia subito l'aggiornamento su GitHub (visibile solo all'amministratore)"),
     "run.started": ("Update started on GitHub: the new prices arrive in a few minutes.",
@@ -186,11 +190,8 @@ S: dict[str, tuple[str, str]] = {
                  "i filtri di liquidità dei tuoi setup (10–20 minuti). Dopo basterà aggiornarlo: solo le sedute nuove."),
     "db.limit": ("Maximum number of tickers (0 = all; for a quick test try 300)",
                  "Numero massimo di titoli (0 = tutti; per una prova veloce prova 300)"),
-    "db.create": ("Create database", "Crea database"),
-    "db.update": ("Update", "Aggiorna"),
     "db.update_help": ("Downloads only the missing sessions and adds new tickers that meet the filters",
                        "Scarica solo le sedute mancanti e aggiunge i titoli nuovi che rientrano nei filtri"),
-    "db.options": ("Database options", "Opzioni database"),
     "db.add_new": ("Add new tickers that meet the filters", "Aggiungi i titoli nuovi che rientrano nei filtri"),
     "db.new_limit": ("Maximum new tickers per update (0 = all)",
                      "Numero massimo di titoli nuovi per aggiornamento (0 = tutti)"),
@@ -200,22 +201,27 @@ S: dict[str, tuple[str, str]] = {
                         "Ricostruire cancella il database e riscarica tutto lo storico (10–20 minuti). "
                         "Di norma non serve: split e dividendi vengono gestiti in automatico."),
     "db.rebuild": ("Rebuild from scratch", "Ricostruisci da zero"),
-    "db.rebuild_q": ("Delete the database and download everything again?", "Cancellare il database e riscaricare tutto?"),
-    "db.confirm": ("Confirm", "Conferma"),
 
-    # ---------------------------------------------------------------- scanner: 2. esecuzione, 3. risultati
-    "sec.run": ("2  ·  Run saved setups", "2  ·  Esegui i setup salvati"),
+    # ---------------------------------------------------------------- scanner: esecuzione e risultati
     "run.setups": ("Setups to run", "Setup da eseguire"),
     "run.btn": ("Run scanner", "Esegui scanner"),
-    "run.note": ("For the setup open in the left panel, the parameters shown are used, even if not saved yet.",
-                 "Per il setup aperto nel pannello a sinistra vengono usati i parametri mostrati, anche se non ancora salvati."),
+    "run.note": ("Runs the selected setups. For the setup open in the left panel, the parameters shown are used, "
+                 "even if not saved yet.",
+                 "Esegue i setup scelti. Per il setup aperto nel pannello a sinistra vengono usati i parametri mostrati, "
+                 "anche se non ancora salvati."),
     "run.spinner": ("Running setups…", "Eseguo i setup…"),
     "run.not_saved": ("Results not saved: {e}", "Risultati non salvati: {e}"),
-    "sec.results": ("3  ·  Results  ·  scan of {ts}  ·  prices as of {d}",
-                    "3  ·  Risultati  ·  scan delle {ts}  ·  prezzi al {d}"),
+    "sec.results": ("Results  ·  scan of {ts}  ·  prices as of {d}",
+                    "Risultati  ·  scan delle {ts}  ·  prezzi al {d}"),
     "sec.setup_n": ("{name}  ·  {n}", "{name}  ·  {n}"),
     "res.none": ("No ticker meets the criteria of this setup.", "Nessun titolo soddisfa i criteri di questo setup."),
-    "res.click": ("Click a row to open its chart.", "Clicca su una riga per aprirne il grafico."),
+    "res.click": ("Click a row to open its chart. Signal date = the session the ticker entered the screener; "
+                  "highlighted rows entered on the latest session.",
+                  "Clicca su una riga per aprirne il grafico. Data segnale = la seduta in cui il titolo è entrato "
+                  "nello screener; evidenziati quelli entrati nell'ultima seduta."),
+    "res.new_today": ("{n} new on the latest session", "{n} nuovi nell'ultima seduta"),
+    "res.new_today_1": ("1 new on the latest session", "1 nuovo nell'ultima seduta"),
+    "res.signals_spinner": ("Calculating signal dates…", "Calcolo le date dei segnali…"),
     "res.no_data": ("No data for {sym}.", "Nessun dato per {sym}."),
 
     # ---------------------------------------------------------------- scheda grafico

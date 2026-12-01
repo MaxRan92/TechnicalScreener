@@ -73,7 +73,16 @@ def test_base():
     found = list(res["symbol"]) if len(res) else []
     assert {"BASE", "LONG", "BRKO"} <= set(found), found
     assert not ({"SHRT", "MIDB", "UPTR", "RNDW"} & set(found)), found
-    assert found[0] == "LONG", "le basi più lunghe devono stare in cima"
+    # ordine: data del segnale dalla più recente, a parità di data le basi più lunghe
+    order = list(zip(res["signal_date"], res["base_weeks"]))
+    assert order == sorted(order, key=lambda x: (x[0], x[1]), reverse=True), order
+    # data del segnale: il giorno prima il titolo non passava, da quel giorno in poi sì
+    from scanner.scan import evaluate
+    for sym, sd in zip(res["symbol"], res["signal_date"]):
+        d = prices[sym]
+        i = d.index.get_loc(pd.Timestamp(sd))
+        assert evaluate(sym, d.iloc[:i], setup) is None, (sym, sd)
+        assert all(evaluate(sym, d.iloc[: j + 1], setup) is not None for j in range(i, len(d))), (sym, sd)
     print("OK base")
 
 

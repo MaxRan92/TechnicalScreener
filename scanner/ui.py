@@ -5,12 +5,13 @@ import html
 
 import pandas as pd
 
-from .i18n import get_lang, t
+from .i18n import fmt_date, get_lang, t
 
 # Palette (coerente con .streamlit/config.toml e con il grafico)
 BG, PANEL, BORDER = "#0b1120", "#131c2e", "#1f2a3d"
 TEXT, MUTED = "#e2e8f0", "#94a3b8"
 TEAL, GREEN, RED, ORANGE = "#2dd4bf", "#22c55e", "#ef4444", "#f59e0b"
+NEW_BG = "#3d3410"   # giallo scuro: titoli entrati nello screener nell'ultima seduta
 
 CSS = f"""
 <style>
@@ -20,6 +21,11 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 /* selettore della lingua, in alto a destra */
 .st-key-lang_bar {{ align-items: flex-end; margin: -10px 0 -6px; }}
 .st-key-lang_bar button p {{ font-size: .72rem; font-weight: 700; letter-spacing: .08em; }}
+/* riga dei comandi dello scanner */
+.ctl-label {{ font-size: .875rem; color: {TEXT}; line-height: 1.25rem; height: 1.25rem; margin-bottom: .3rem;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.ctl-sub {{ font-size: .74rem; color: {MUTED}; line-height: 1.35; margin-top: .4rem; }}
+.ctl-sub a {{ color: {MUTED}; }}
 /* intestazione */
 .app-header {{ display:flex; justify-content:space-between; align-items:center; gap: 28px; flex-wrap: wrap;
   padding: 4px 0 18px; border-bottom: 1px solid {BORDER}; margin-bottom: 14px; }}
@@ -140,6 +146,16 @@ def kpis(cards: list[tuple[str, str, str, str]]) -> str:
     return "".join(out)
 
 
+def ctl_label(text: str = "") -> str:
+    """Etichetta sopra un comando della riga dello scanner (vuota = solo per allineare)."""
+    return f'<div class="ctl-label">{html.escape(text) or "&nbsp;"}</div>'
+
+
+def ctl_sub(text_html: str) -> str:
+    """Riga di testo piccola sotto un comando (accetta HTML già sicuro)."""
+    return f'<div class="ctl-sub">{text_html}</div>'
+
+
 def section(title: str) -> str:
     return f'<div class="section">{html.escape(title)}</div>'
 
@@ -156,13 +172,14 @@ def ticker_head(sym: str, name: str = "", close: float | None = None, chg: float
 
 # --------------------------------------------------------------------------- tabelle
 COLUMNS = {  # colonna interna -> (intestazione inglese, intestazione italiana, formato)
+    "signal_date": ("Signal date", "Data segnale", "date"),
     "symbol": ("Ticker", "Ticker", None),
     "name": ("Name", "Nome", None),
     "close": ("Close", "Chiusura", "{:,.2f}"),
     "chg_1d": ("1D chg.", "Var. 1g", "{:+.2%}"),
     "chg_since_added": ("Chg. since added", "Var. da inserimento", "{:+.1%}"),
     "base_weeks": ("Base (wks)", "Base (sett.)", "{:.0f}"),
-    "base_since": ("Base start", "Inizio base", None),
+    "base_since": ("Base start", "Inizio base", "date"),
     "resistance": ("Resistance", "Resistenza", "{:,.2f}"),
     "dist_to_res": ("Dist. to resistance", "Dist. resistenza", "{:+.1%}"),
     "support": ("Support", "Supporto", "{:,.2f}"),
@@ -222,8 +239,13 @@ def _color(v):
     return ""
 
 
-def pretty(df: pd.DataFrame):
-    """Rinomina e ordina le colonne, formatta numeri, colora +/-. Ritorna (df_mostrato, styler)."""
+def _date(x) -> str:
+    return fmt_date(x) if x is not None and pd.notna(x) else "–"
+
+
+def pretty(df: pd.DataFrame, highlight=None):
+    """Rinomina e ordina le colonne, formatta numeri e date, colora +/-.
+    highlight: righe (etichette dell'indice) da evidenziare in giallo scuro. Ritorna (df_mostrato, styler)."""
     cols = [c for c in COLUMNS if c in df.columns]
     if "sector" in cols and df["sector"].fillna("").astype(str).str.strip().eq("").all():
         cols.remove("sector")
@@ -231,7 +253,9 @@ def pretty(df: pd.DataFrame):
         cols.remove("note")
     view = df[cols].copy()
     for c in cols:
-        if COLUMNS[c][2]:  # colonne numeriche: None -> NaN (mostrato come "–")
+        if COLUMNS[c][2] == "date":   # vere date: l'ordinamento cliccando l'intestazione resta cronologico
+            view[c] = pd.to_datetime(view[c], errors="coerce")
+        elif COLUMNS[c][2]:  # colonne numeriche: None -> NaN (mostrato come "–")
             view[c] = pd.to_numeric(view[c], errors="coerce")
     title = {c: col_title(c) for c in cols}
     view = view.rename(columns=title)
@@ -240,6 +264,8 @@ def pretty(df: pd.DataFrame):
         f = COLUMNS[c][2]
         if f == "big":
             fmt[title[c]] = _big
+        elif f == "date":
+            fmt[title[c]] = _date
         elif f:
             fmt[title[c]] = f
     styler = view.style.format(fmt, na_rep="–")
@@ -250,4 +276,7 @@ def pretty(df: pd.DataFrame):
         styler = styler.map(_color_res, subset=[title["dist_to_res"]])
     if "symbol" in title:
         styler = styler.set_properties(subset=[title["symbol"]], **{"font-weight": "600"})
+    hl = set(highlight) if highlight is not None else set()
+    if hl:
+        styler = styler.apply(lambda r: [f"background-color: {NEW_BG}" if r.name in hl else ""] * len(r), axis=1)
     return view, styler
