@@ -1,0 +1,79 @@
+[
+ {
+  "id": "4b45ec3a01",
+  "symbol": "IEX",
+  "timeframe": "W",
+  "note": "",
+  "setup": "Base laterale lunga pronta al breakout",
+  "drawings": [
+   {
+    "name": "labeledHLine",
+    "points": [
+     {
+      "timestamp": 1639094400000,
+      "value": 235.2902177208174
+     }
+    ],
+    "extendData": {
+     "label": "Resistenza"
+    },
+    "styles": {
+     "line": {
+      "color": "#f59e0b",
+      "size": 2,
+      "style": "solid"
+     },
+     "text": {
+      "color": "#f59e0b"
+     }
+    }
+   },
+   {
+    "name": "labeledHLine",
+    "points": [
+     {
+      "timestamp": 1639094400000,
+      "value": 158.39910609084674
+     }
+    ],
+    "extendData": {
+     "label": "Supporto"
+    },
+    "styles": {
+     "line": {
+      "color": "#2dd4bf",
+      "size": 2,
+      "style": "solid"
+     },
+     "text": {
+      "color": "#2dd4bf"
+     }
+    }
+   },
+   {
+    "name": "labeledHLine",
+    "points": [
+     {
+      "timestamp": 1639094400000,
+      "value": 349.50630670452233
+     }
+    ],
+    "extendData": {
+     "label": "Target"
+    },
+    "styles": {
+     "line": {
+      "color": "#22c55e",
+      "size": 1,
+      "style": "dashed"
+     },
+     "text": {
+      "color": "#22c55e"
+     }
+    }
+   }
+  ],
+  "created_at": "2026-12-01T20:02:57+01:00",
+  "updated_at": "2026-12-01T20:02:57+01:00"
+ }
+]
