@@ -18,8 +18,8 @@ from scanner.scan import load_user_config, loosest_filters, public_columns, run_
 from scanner.storage import GitHubStore, LocalStore, user_folder
 from scanner.setups import CONDITION_LABELS, CONDITIONS, PARAM_SPECS
 
-st.set_page_config(page_title="Setup Scanner", layout="wide")
 ROOT = Path(__file__).resolve().parent
+st.set_page_config(page_title="PB Technical Screener", page_icon=str(ROOT / "assets" / "favicon.png"), layout="wide")
 
 
 # --------------------------------------------------------------------------- #

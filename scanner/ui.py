@@ -16,13 +16,18 @@ CSS = f"""
 .block-container {{ padding-top: 1.4rem; padding-bottom: 2rem; max-width: 1500px; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
 /* intestazione */
-.app-header {{ display:flex; justify-content:space-between; align-items:flex-end; padding: 4px 0 14px;
-  border-bottom: 1px solid {BORDER}; margin-bottom: 14px; }}
-.app-title {{ font-size: 1.35rem; font-weight: 700; letter-spacing: .14em; color: {TEXT}; }}
-.app-title span {{ color: {TEAL}; }}
-.app-sub {{ font-size: .8rem; color: {MUTED}; margin-top: 4px; letter-spacing: .02em; }}
-.app-date {{ font-size: .78rem; color: {MUTED}; text-align:right; line-height: 1.5; }}
-.app-date b {{ color: {TEXT}; font-weight: 600; }}
+.app-header {{ display:flex; justify-content:space-between; align-items:center; gap: 28px; flex-wrap: wrap;
+  padding: 4px 0 18px; border-bottom: 1px solid {BORDER}; margin-bottom: 14px; }}
+.brand {{ display:flex; align-items:center; gap: 14px; }}
+.brand-name {{ font-size: 1.3rem; font-weight: 700; letter-spacing: .04em; color: {TEXT}; line-height: 1.1; }}
+.brand-name span {{ color: {TEAL}; }}
+.brand-info {{ font-size: .78rem; color: {MUTED}; margin-top: 5px; }}
+.brand-info b {{ color: {TEXT}; font-weight: 600; }}
+.quote {{ margin: 0; display:flex; align-items:center; gap: 18px; max-width: 640px; background: {PANEL};
+  border: 1px solid {BORDER}; border-radius: 10px; padding: 12px 18px; }}
+.quote blockquote {{ margin: 0; font-size: .95rem; line-height: 1.4; font-style: italic; color: {TEXT}; }}
+.quote figcaption {{ margin-top: 6px; font-size: .68rem; letter-spacing: .1em; text-transform: uppercase; color: {MUTED}; font-weight: 600; }}
+@media (max-width: 760px) {{ .quote img {{ display: none; }} }}
 /* login */
 .login-card {{ max-width: 460px; margin: 60px auto 18px; background: {PANEL}; border: 1px solid {BORDER}; border-radius: 10px;
   padding: 26px 28px; text-align: center; }}
@@ -30,7 +35,7 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 .login-text {{ font-size: .88rem; color: {MUTED}; margin-top: 10px; line-height: 1.5; }}
 .login-msg {{ font-size: .85rem; color: {ORANGE}; margin-top: 14px; }}
 /* KPI */
-.kpis {{ display:grid; grid-template-columns: repeat(5, minmax(0,1fr)); gap: 10px; margin: 2px 0 18px; }}
+.kpis {{ display:grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; margin: 2px 0 18px; }}
 .kpi {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 8px; padding: 12px 14px; position: relative; overflow:hidden; }}
 .kpi::before {{ content:""; position:absolute; left:0; top:0; bottom:0; width:3px; background: var(--accent, {TEAL}); }}
 .kpi-label {{ font-size: .68rem; color: {MUTED}; text-transform: uppercase; letter-spacing: .1em; font-weight: 600; }}
@@ -69,14 +74,50 @@ def css() -> str:
     return CSS
 
 
+LOGO_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="58" height="50" viewBox="0 0 56 48">'
+    '<path d="M2 16 H54" stroke="#f59e0b" stroke-width="1.6" stroke-dasharray="3 3" opacity="0.85"/>'
+    '<path d="M10 30 V43" stroke="#ef5350" stroke-width="1.6"/><rect x="7" y="33" width="6" height="7" rx="1" fill="#ef5350"/>'
+    '<path d="M23 24 V38" stroke="#26a69a" stroke-width="1.6"/><rect x="20" y="27" width="6" height="8" rx="1" fill="#26a69a"/>'
+    '<path d="M36 21 V34" stroke="#26a69a" stroke-width="1.6"/><rect x="33" y="24" width="6" height="7" rx="1" fill="#26a69a"/>'
+    '<path d="M49 5 V27" stroke="#2dd4bf" stroke-width="1.6"/><rect x="46" y="8" width="6" height="15" rx="1" fill="#2dd4bf"/>'
+    "</svg>"
+)
+
+QUOTE_SVG = (
+    '<svg xmlns="http://www.w3.org/2000/svg" width="120" height="58" viewBox="0 0 132 64">'
+    '<path d="M4 18 H128" stroke="#f59e0b" stroke-width="1.4" stroke-dasharray="4 4" opacity="0.8"/>'
+    '<path d="M4 26 L18 20 L30 28 L44 22 L58 34 L72 30 L86 44 L100 40 L114 54 L128 58" fill="none" '
+    'stroke="#ef5350" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>'
+)
+
+def _img(svg: str, w: int, h: int, alt: str = "") -> str:
+    """SVG come immagine (data URI): st.html non accetta SVG inline."""
+    import base64
+
+    src = "data:image/svg+xml;base64," + base64.b64encode(svg.encode()).decode()
+    return f'<img src="{src}" width="{w}" height="{h}" alt="{html.escape(alt)}">'
+
+
+QUOTE_TEXT = "If I really like a fundamental thesis and the chart stinks, I won\u2019t do it."
+QUOTE_AUTHOR = "Stanley Druckenmiller, 2009"
+
+
 def header(date_text: str = "", generated: str = "") -> str:
-    right = ""
+    """Testata: logo PB Technical Screener + citazione di Druckenmiller."""
+    info = ""
     if date_text:
-        right = f'<div class="app-date">Prezzi al <b>{html.escape(date_text)}</b>' + \
-                (f"<br>{html.escape(generated[:1].upper() + generated[1:])}" if generated else "") + "</div>"
-    return (f'<div class="app-header"><div><div class="app-title">SETUP <span>SCANNER</span></div>'
-            f'<div class="app-sub">Screener di setup tecnici · basi laterali e breakout · dati Yahoo Finance</div></div>'
-            f"{right}</div>")
+        info = f'Prezzi al <b>{html.escape(date_text)}</b>' + (f"  ·  {html.escape(generated)}" if generated else "")
+    else:
+        info = "Basi laterali e breakout · dati Yahoo Finance"
+    return (
+        '<div class="app-header">'
+        f'<div class="brand">{_img(LOGO_SVG, 58, 50)}<div><div class="brand-name">PB TECHNICAL <span>SCREENER</span></div>'
+        f'<div class="brand-info">{info}</div></div></div>'
+        f'<figure class="quote">{_img(QUOTE_SVG, 120, 58, "Grafico in calo sotto la resistenza")}<div><blockquote>\u201c{html.escape(QUOTE_TEXT)}\u201d</blockquote>'
+        f'<figcaption>\u2014 {html.escape(QUOTE_AUTHOR)}</figcaption></div></figure>'
+        "</div>"
+    )
 
 
 def login_card(message: str = "") -> str:
