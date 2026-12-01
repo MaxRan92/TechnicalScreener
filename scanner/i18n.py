@@ -222,7 +222,7 @@ S: dict[str, tuple[str, str]] = {
     # ---------------------------------------------------------------- alert via email
     "al.section": ("Daily email alert", "Alert giornaliero via email"),
     "al.enabled": ("Send me the daily email", "Inviami la mail ogni giorno"),
-    "al.email": ("Email address", "Indirizzo email"),
+    "al.email": ("Email addresses (separate them with commas)", "Indirizzi email (separati da virgola)"),
     "al.setup": ("Screener (saved setup)", "Screener (setup salvato)"),
     "al.send_empty": ("Send the email also when there are no new tickers", "Invia la mail anche quando non ci sono titoli nuovi"),
     "al.save": ("Save alert", "Salva alert"),
@@ -230,6 +230,7 @@ S: dict[str, tuple[str, str]] = {
     "al.preview": ("Preview today's email", "Anteprima della mail di oggi"),
     "al.test": ("Send test email", "Invia mail di prova"),
     "al.test_sent": ("Test email sent to {email}", "Mail di prova inviata a {email}"),
+    "al.bad_some": ("Not valid: {bad}", "Non validi: {bad}"),
     "al.test_err": ("Email not sent: {e}", "Mail non inviata: {e}"),
     "al.bad_email": ("Enter a valid email address.", "Inserisci un indirizzo email valido."),
     "al.no_prices": ("The price database is not available yet.", "Il database prezzi non è ancora disponibile."),

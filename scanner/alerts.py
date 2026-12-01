@@ -32,6 +32,24 @@ DEFAULT = {"enabled": False, "email": "", "setup": "", "setup_def": None, "send_
 
 
 # --------------------------------------------------------------------------- impostazioni
+def recipients(text: str) -> list[str]:
+    """Più indirizzi separati da virgola, punto e virgola, spazi o a capo (senza doppioni)."""
+    import re
+
+    out = []
+    for a in re.split(r"[,;\s]+", text or ""):
+        a = a.strip().lower()
+        if a and a not in out:
+            out.append(a)
+    return out
+
+
+def valid(addr: str) -> bool:
+    import re
+
+    return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", addr))
+
+
 def load(store) -> dict:
     try:
         return {**DEFAULT, **json.loads(store.read_text(PATH) or "{}")}

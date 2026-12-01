@@ -874,8 +874,11 @@ with tab_alerts:
     left, right = st.columns([1.15, 1], gap="large")
     with left:
         al_on = st.toggle(t("al.enabled"), cur["enabled"], key="al_enabled")
-        al_email = st.text_input(t("al.email"), cur["email"] or (EMAIL or ""), key="al_email",
-                                 placeholder="name@gmail.com").strip()
+        al_email = ", ".join(alerts.recipients(st.text_input(
+            t("al.email"), cur["email"] or (EMAIL or ""), key="al_email",
+            placeholder="name@gmail.com, colleague@example.com")))
+        al_list = alerts.recipients(al_email)
+        al_bad = [a for a in al_list if not alerts.valid(a)]
         al_setup = st.selectbox(t("al.setup"), names, key="al_setup",
                                 index=names.index(cur["setup"]) if cur["setup"] in names else 0)
         al_empty = st.checkbox(t("al.send_empty"), cur["send_empty"], key="al_empty")
@@ -892,14 +895,19 @@ with tab_alerts:
             st.write(t("al.local"))
         st.write(t("al.status_on", email=cur["email"]) if cur["enabled"] and cur["email"] else t("al.status_off"))
 
-    if (do_save or do_test) and (al_on or do_test) and "@" not in al_email:
+    blocked = False
+    if (do_save or do_test) and (al_on or do_test) and not al_list:
         st.warning(t("al.bad_email"))
+        blocked = True
+    elif (do_save or do_test) and al_bad:
+        st.warning(t("al.bad_some", bad=", ".join(al_bad)))
+        blocked = True
     elif do_save:
         alerts.save(STORE, {"enabled": al_on, "email": al_email, "setup": al_setup, "send_empty": al_empty,
                             "setup_def": next((s_ for s_ in saved_setups if s_["name"] == al_setup), None)})
         st.toast(t("al.saved"))
         st.rerun()
-    if do_prev or do_test:
+    if (do_prev or do_test) and not blocked:
         if not PRICES:
             st.warning(t("al.no_prices"))
         else:
@@ -915,7 +923,8 @@ with tab_alerts:
             if do_test:
                 try:
                     subj, page, imgs = alerts.build_email(al_setup, day, new, PRICES, app_url)
-                    alerts.send_email(smtp, al_email, "[Test] " + subj, page, imgs)
+                    for to in al_list:
+                        alerts.send_email(smtp, to, "[Test] " + subj, page, imgs)
                     st.success(t("al.test_sent", email=al_email))
                 except Exception as e:
                     st.error(t("al.test_err", e=f"{type(e).__name__}: {e}"))

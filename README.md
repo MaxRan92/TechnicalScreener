@@ -89,7 +89,7 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 
 ## Alert via email
 
-Scheda **Alerts**: ogni utente sceglie se ricevere la mail, l'indirizzo e lo screener (uno dei setup salvati). Ogni giorno di borsa alle **22:05** (5 minuti dopo la chiusura USA) GitHub Actions aggiorna i prezzi e manda a ciascuno i titoli **entrati quel giorno** nello screener scelto (le righe gialle dello Scanner): tabella sopra, grafici settimanali sotto. Facoltativo: la mail anche senza titoli nuovi. Dalla scheda si vede l'anteprima e si manda una mail di prova.
+Scheda **Alerts**: ogni utente sceglie se ricevere la mail, uno o più indirizzi (separati da virgola, ognuno riceve la sua copia) e lo screener (uno dei setup salvati). Ogni giorno di borsa alle **22:05** (5 minuti dopo la chiusura USA) GitHub Actions aggiorna i prezzi e manda a ciascuno i titoli **entrati quel giorno** nello screener scelto (le righe gialle dello Scanner): tabella sopra, grafici settimanali sotto. Facoltativo: la mail anche senza titoli nuovi. Dalla scheda si vede l'anteprima e si manda una mail di prova.
 
 Configurazione (una volta, gratis con Gmail):
 1. Account Google → Sicurezza → verifica in due passaggi attiva → **Password per le app** → crea una password di 16 lettere.

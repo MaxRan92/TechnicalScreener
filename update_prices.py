@@ -106,9 +106,15 @@ def send_alerts(userdata: Path | None, default_cfg: dict) -> None:
             if new.empty and not st["send_empty"]:
                 continue
             subject, page, images = alerts.build_email(setup["name"], day, new, prices, app_url)
-            alerts.send_email(smtp, st["email"], subject, page, images)
-            sent += 1
-            print(f"Alert: inviata a {st['email'][:3]}… ({len(new)} titoli)")
+            for to in alerts.recipients(st["email"]):     # una copia per indirizzo
+                if not alerts.valid(to):
+                    continue
+                try:
+                    alerts.send_email(smtp, to, subject, page, images)
+                    sent += 1
+                    print(f"Alert: inviata a {to[:3]}… ({len(new)} titoli)")
+                except Exception as e:
+                    print(f"Alert: invio a {to[:3]}… non riuscito: {e}")
         except Exception as e:
             print(f"Alert: errore per {f.parent.name}: {e}")
     print(f"Alert: {sent} email inviate per la seduta del {day}.")
