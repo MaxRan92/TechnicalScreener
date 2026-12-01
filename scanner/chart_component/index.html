@@ -100,7 +100,7 @@ const I18N = {
     error: "Error: ", saved: "Saved", saveErr: "Save failed", noteDefault: "Note",
     periods: "periods", per: "per.", dev: "dev", par: "par.", volume: "Volume",
     loading: "Loading…", liveTitle: "Market open: the chart updates every 30 seconds",
-    tf: { H: "Hourly (last 2 years)", D: "Daily", W: "Weekly", M: "Monthly" },
+    tf: { "5m": "5 minutes (last 60 days)", H: "Hourly (last 2 years)", D: "Daily", W: "Weekly", M: "Monthly" },
     tools: { cursor: "Cursor", hline: "Horizontal line", hray: "Horizontal ray", segment: "Trendline", ray: "Ray",
              channel: "Parallel channel", rect: "Rectangle", fib: "Fibonacci retracement", price: "Price line",
              vline: "Vertical line", text: "Text (uses the Note field above)", magnet: "Magnet: snap to OHLC prices",
@@ -117,7 +117,7 @@ const I18N = {
     error: "Errore: ", saved: "Salvato", saveErr: "Errore nel salvataggio", noteDefault: "Nota",
     periods: "periodi", per: "per.", dev: "dev", par: "par.", volume: "Volume",
     loading: "Caricamento…", liveTitle: "Mercato aperto: il grafico si aggiorna ogni 30 secondi",
-    tf: { H: "Orario (ultimi 2 anni)", D: "Giornaliero", W: "Settimanale", M: "Mensile" },
+    tf: { "5m": "5 minuti (ultimi 60 giorni)", H: "Orario (ultimi 2 anni)", D: "Giornaliero", W: "Settimanale", M: "Mensile" },
     tools: { cursor: "Cursore", hline: "Linea orizzontale", hray: "Raggio orizzontale", segment: "Trendline", ray: "Raggio",
              channel: "Canale parallelo", rect: "Rettangolo", fib: "Ritracciamento di Fibonacci", price: "Linea di prezzo",
              vline: "Linea verticale", text: "Testo (usa il campo Nota in alto)", magnet: "Magnete: aggancia ai prezzi OHLC",
@@ -227,8 +227,9 @@ function applyLang(lang, gallery) {
 applyLang("en", false);
 
 // ------------------------------------------------------------------ Timeframe (1H / 1D / 1W / 1M)
-const TF_KEYS = ["H", "D", "W", "M"], TF_LABEL = { H: "1H", D: "1D", W: "1W", M: "1M" };
+const TF_KEYS = ["5m", "H", "D", "W", "M"], TF_LABEL = { "5m": "5m", H: "1H", D: "1D", W: "1W", M: "1M" };
 let curTf = "W";
+const intraday = () => curTf === "5m" || curTf === "H";
 function renderTfs() {
   const box = document.getElementById("tfs");
   box.innerHTML = "";
@@ -484,7 +485,7 @@ function build(a) {
       const iso = new Date(ts).toISOString();
       const Y = iso.slice(0, 4), M = iso.slice(5, 7), D = iso.slice(8, 10), h = iso.slice(11, 13), m = iso.slice(14, 16);
       if (type === 2) return format.replace("YYYY", Y).replace("MM", M).replace("DD", D).replace("HH", h).replace("mm", m);
-      return curTf === "H" ? `${Y}-${M}-${D} ${h}:${m}` : `${Y}-${M}-${D}`;   // legenda e mirino
+      return intraday() ? `${Y}-${M}-${D} ${h}:${m}` : `${Y}-${M}-${D}`;   // legenda e mirino
     } },
     styles: {
       grid: { horizontal: { color: "#152033" }, vertical: { color: "#152033" } },
@@ -561,8 +562,8 @@ function fitView() {
   const w = el.clientWidth;
   // ricentro finché l'utente non ha ancora zoomato/spostato il grafico
   if (!needFit && (touched || Math.abs(w - lastFitW) < 40)) return;
-  // all'apertura: tutto lo storico; sull'orario solo le ultime ~300 barre (circa due mesi)
-  const shown = curTf === "H" ? Math.min(args.candles.length, 300) : args.candles.length;
+  // all'apertura: tutto lo storico; su 5m e 1H solo le ultime ~300 barre (4 sedute / due mesi)
+  const shown = intraday() ? Math.min(args.candles.length, 300) : args.candles.length;
   chart.setBarSpace(Math.max(1.5, Math.min(12, (w - 80) / Math.max(40, shown))));
   chart.scrollToRealTime();
   lastFitW = w; needFit = false;

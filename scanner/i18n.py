@@ -27,6 +27,7 @@ MONTHS = {
 # chiave -> (inglese, italiano)
 S: dict[str, tuple[str, str]] = {
     # ---------------------------------------------------------------- generale
+    "tf.5m": ("5 min", "5 min"),
     "tf.H": ("Hourly", "Orario"),
     "tf.D": ("Daily", "Giornaliero"),
     "tf.W": ("Weekly", "Settimanale"),
@@ -54,22 +55,11 @@ S: dict[str, tuple[str, str]] = {
     "login.denied": ("The account {email} is not authorized. Ask the administrator for access.",
                      "L'account {email} non è autorizzato. Chiedi l'accesso all'amministratore."),
 
-    # ---------------------------------------------------------------- testata e KPI
+    # ---------------------------------------------------------------- testata
     "hdr.prices_at": ("Prices as of", "Prezzi al"),
     "hdr.tagline": ("Lateral bases and breakouts · Yahoo Finance data", "Basi laterali e breakout · dati Yahoo Finance"),
     "hdr.alt": ("Chart falling below resistance", "Grafico in calo sotto la resistenza"),
     "hdr.scan_at": ("scan of {ts}", "scan delle {ts}"),
-    "kpi.prices": ("Prices", "Prezzi"),
-    "kpi.prices_sub": ("{n} · updated {ts}", "{n} · aggiornati {ts}"),
-    "kpi.db_empty": ("empty database", "database vuoto"),
-    "kpi.signals": ("Signals", "Segnali"),
-    "kpi.no_scan": ("no scan run yet", "nessuno scan eseguito"),
-    "kpi.breakouts": ("Breakouts in progress", "Breakout in corso"),
-    "kpi.breakouts_sub": ("above resistance", "sopra la resistenza"),
-    "kpi.near": ("Near resistance", "Vicini alla resistenza"),
-    "kpi.near_sub": ("within 3% below", "entro il 3% sotto"),
-    "kpi.watch": ("Watchlist", "Watchlist"),
-    "kpi.watch_sub": ("tickers followed", "titoli seguiti"),
 
     # ---------------------------------------------------------------- schede
     "tab.scanner": ("Scanner", "Scanner"),
@@ -106,18 +96,10 @@ S: dict[str, tuple[str, str]] = {
     "chart.drawings_saved": ("{sym} drawings saved", "Disegni di {sym} salvati"),
     "chart.added_gallery": ("Added to Saved charts", "Aggiunto a Grafici salvati"),
     "chart.save_err": ("Save failed: {e}", "Errore nel salvataggio: {e}"),
-    "chart.cap_layer": ("{sym} drawings saved on {ts}. Prices still update with every new session.",
-                        "Disegni di {sym} salvati il {ts}. I prezzi si aggiornano comunque con le nuove sedute."),
-    "chart.cap_gallery": ("Drawings from the latest {sym} chart in the gallery ({d}). “Save drawings” links them to the ticker.",
-                          "Disegni dall'ultimo grafico di {sym} in galleria ({d}). «Salva disegni» li associa al titolo."),
-    "chart.cap_hint": ("Draw with the tools on the left; “Save drawings” links them to the ticker, "
-                       "“Indicators” adds SMA, EMA, Bollinger, MACD.",
-                       "Disegna con gli strumenti a sinistra; «Salva disegni» li associa al titolo, "
-                       "«Indicatori» aggiunge SMA, EMA, Bollinger, MACD."),
     "chart.sub": ("{tf} · {d} · close {c}", "{tf} · {d} · chiusura {c}"),
     "chart.sub_live": ("{tf} · updated {ts} · {c}", "{tf} · aggiornato alle {ts} · {c}"),
-    "chart.no_hourly": ("Hourly data not available right now: showing daily",
-                        "Dati orari non disponibili ora: mostro il giornaliero"),
+    "chart.no_intraday": ("Intraday data not available right now: showing daily",
+                          "Dati intraday non disponibili ora: mostro il giornaliero"),
     "ov.res": ("Resistance", "Resistenza"),
     "ov.sup": ("Support", "Supporto"),
     "ov.target": ("Target", "Target"),
@@ -135,10 +117,6 @@ S: dict[str, tuple[str, str]] = {
     "wl.empty": ("The watchlist is empty. Add tickers here, from the results or from the “Chart” tab.",
                  "La watchlist è vuota. Aggiungi titoli da qui, dai risultati o dalla scheda «Grafico»."),
     "wl.section": ("Watchlist  ·  {n}", "Watchlist  ·  {n}"),
-    "wl.click": ("Click a row to open its chart. Base and distance from resistance use the parameters "
-                 "of the selected setup.",
-                 "Clicca su una riga per aprirne il grafico. Base e distanza dalla resistenza usano i parametri "
-                 "del setup selezionato."),
     "wl.note": ("Note", "Nota"),
     "wl.note_ph": ("Note on this ticker (Enter to save)", "Nota su questo titolo (Invio per salvare)"),
 
@@ -147,15 +125,16 @@ S: dict[str, tuple[str, str]] = {
     "ctl.create_db": ("Create price database", "Crea database prezzi"),
     "ctl.options": ("Options", "Opzioni"),
     "ctl.db": ("Price database", "Database prezzi"),
-    "ctl.last_update": ("Last update {ts} · prices to {last}", "Ultimo aggiornamento {ts} · prezzi al {last}"),
-    "ctl.auto": ("auto-updated every evening after the US close", "aggiornato in automatico ogni sera"),
-    "ctl.db_empty": ("Database empty: the first download takes 10–20 minutes",
-                     "Database vuoto: il primo scarico richiede 10–20 minuti"),
+    "ctl.last_update": ("Last update {ts}", "Ultimo aggiornamento {ts}"),
+    "ctl.auto_help": ("Prices update automatically every evening (Mon–Fri) after the US close",
+                      "I prezzi si aggiornano da soli ogni sera (lun–ven) dopo la chiusura USA"),
+    "ctl.db_empty": ("Empty: first download 10–20 min", "Vuoto: primo scarico 10–20 min"),
+    "ctl.db_not_ready": ("Not available yet", "Non ancora disponibile"),
     "ctl.stats": ("{n}  ·  {rows}  ·  {mb} MB", "{n}  ·  {rows}  ·  {mb} MB"),
     "ctl.rebuild_sure": ("Yes, delete the database and download everything again",
                          "Sì, cancella il database e riscarica tutto"),
-    "ctl.run_info": ('Last automatic run: {state}, started {ts} · <a href="{url}" target="_blank">details on GitHub</a>',
-                     'Ultimo aggiornamento automatico: {state}, avviato il {ts} · <a href="{url}" target="_blank">dettagli su GitHub</a>'),
+    "ctl.run_info": ("Last automatic run: {state}, started {ts} · [details on GitHub]({url})",
+                     "Ultimo aggiornamento automatico: {state}, avviato il {ts} · [dettagli su GitHub]({url})"),
 
     # ---------------------------------------------------------------- scanner: database
     "db.updating": ("Updating the price database…", "Aggiorno il database prezzi…"),
@@ -173,10 +152,6 @@ S: dict[str, tuple[str, str]] = {
                        "{n} titoli con storico rettificato (split/dividendi): li riscarico per intero."),
     "db.rows_m": ("{n}M daily bars", "{n} mln di sedute"),
     "db.rows": ("{n} daily bars", "{n} sedute"),
-    "db.cloud_missing": ("The online price database is not available yet: it is created by the first run of the "
-                         "“Aggiorna prezzi” (update prices) workflow on GitHub (20–30 minutes).",
-                         "Il database prezzi online non è ancora disponibile: viene creato dal primo avvio del workflow "
-                         "«Aggiorna prezzi» su GitHub (20–30 minuti)."),
     "run.completed": ("completed", "completato"),
     "run.failed": ("failed", "fallito"),
     "run.cancelled": ("cancelled", "annullato"),
@@ -216,16 +191,7 @@ S: dict[str, tuple[str, str]] = {
                  "anche se non ancora salvati."),
     "run.spinner": ("Running setups…", "Eseguo i setup…"),
     "run.not_saved": ("Results not saved: {e}", "Risultati non salvati: {e}"),
-    "sec.results": ("Results  ·  scan of {ts}  ·  prices as of {d}",
-                    "Risultati  ·  scan delle {ts}  ·  prezzi al {d}"),
-    "sec.setup_n": ("{name}  ·  {n}", "{name}  ·  {n}"),
     "res.none": ("No ticker meets the criteria of this setup.", "Nessun titolo soddisfa i criteri di questo setup."),
-    "res.click": ("Click a row to open its chart. Signal date = the session the ticker entered the screener; "
-                  "highlighted rows entered on the latest session.",
-                  "Clicca su una riga per aprirne il grafico. Data segnale = la seduta in cui il titolo è entrato "
-                  "nello screener; evidenziati quelli entrati nell'ultima seduta."),
-    "res.new_today": ("{n} new on the latest session", "{n} nuovi nell'ultima seduta"),
-    "res.new_today_1": ("1 new on the latest session", "1 nuovo nell'ultima seduta"),
     "res.signals_spinner": ("Calculating signal dates…", "Calcolo le date dei segnali…"),
     "res.no_data": ("No data for {sym}.", "Nessun dato per {sym}."),
 
@@ -247,10 +213,6 @@ S: dict[str, tuple[str, str]] = {
 
     # ---------------------------------------------------------------- grafici salvati
     "sv.back": ("Back to gallery", "Torna alla galleria"),
-    "sv.cap": ("Drawings saved on {ts}  ·  prices updated to the latest session  ·  “Save changes” updates this "
-               "chart, “Save as new” creates another one",
-               "Disegni salvati il {ts}  ·  prezzi aggiornati all'ultima seduta  ·  «Salva modifiche» aggiorna "
-               "questo grafico, «Salva come nuovo» ne crea un altro"),
     "sv.empty": ("No saved charts yet. Open a chart, draw on it and press “Save to gallery” at the top right of the chart.",
                  "Nessun grafico salvato. Apri un grafico, disegna e premi «Salva in galleria» in alto a destra del grafico."),
     "sv.filter": ("Filter by ticker or note", "Filtra per ticker o nota"),

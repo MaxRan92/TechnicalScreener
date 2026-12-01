@@ -27,7 +27,7 @@ Alternative gratuite se un giorno Yahoo dovesse dare problemi: Stooq (CSV storic
 - **Aggiornamento incrementale**: per ogni titolo riscarica gli ultimi ~10 giorni e aggiunge le sedute nuove. Una seduta salvata mentre il mercato era aperto viene sostituita con quella definitiva.
 - **Split e dividendi**: Yahoo rettifica all'indietro tutto lo storico. Se le sedute già salvate non coincidono più (oltre lo 0,2%), quel titolo viene riscaricato per intero in automatico.
 - Vengono seguiti i titoli che passano i filtri di liquidità dei setup salvati, più quelli in watchlist. I titoli non aggiornati da più di 10 giorni (es. delistati) vengono esclusi dallo scan. Le sedute più vecchie di 7 anni vengono eliminate.
-- Nello scanner, in una sola riga: **Aggiorna database prezzi** (sotto, data dell'ultimo aggiornamento), **Opzioni** (titoli nuovi, limite, "Ricostruisci da zero", che di norma non serve), **Setup da eseguire** ed **Esegui scanner**. Online i prezzi si aggiornano da soli ogni sera; il pulsante di aggiornamento lo vede solo l'amministratore.
+- Nello scanner, in una sola riga: **Update price database** (dentro il pulsante, in piccolo, l'ora dell'ultimo aggiornamento), **Options** (titoli nuovi, limite, "Ricostruisci da zero", che di norma non serve), **Setups to run** e **Run scanner**. Sopra ogni tabella dei risultati: nome del setup e ora dello scan. Online i prezzi si aggiornano da soli ogni sera; solo l'amministratore può avviare l'aggiornamento, gli altri utenti vedono l'ora dell'ultimo.
 
 ## Setup principale: base laterale lunga pronta al breakout
 
@@ -75,7 +75,7 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 
 ## Grafici, indicatori e disegni
 
-- **Timeframe** nella barra in alto del grafico, a sinistra di Indicators: **1H** (orario, ultimi 2 anni: è il massimo che Yahoo dà gratis), **1D**, **1W**, **1M**. Cambiando timeframe i disegni non ancora salvati restano.
+- **Timeframe** nella barra in alto del grafico, a sinistra di Indicators: **5m** (ultimi 60 giorni), **1H** (ultimi 2 anni), **1D**, **1W**, **1M**. Per 5m e 1H sono i massimi che Yahoo dà gratis. Cambiando timeframe i disegni non ancora salvati restano.
 - **Tempo reale**: aprendo un grafico l'app scarica da Yahoo le barre orarie degli ultimi giorni, solo per quel titolo, e aggiunge la seduta in corso. A mercato aperto compare **LIVE** e il grafico si aggiorna da solo ogni 30 secondi (ultima candela, prezzo e variazione), senza perdere zoom e disegni. Azioni USA (NYSE, NASDAQ): tempo reale; Borsa Italiana (.MI): 20 minuti di ritardo. Se Yahoo non risponde, il grafico usa i dati del database. Lo scanner resta sui dati di chiusura.
 - Nelle tabelle **clicca una riga**: il grafico sotto mostra quel titolo, con resistenza, supporto e target già tracciati (sono disegni normali: puoi spostarli o cancellarli).
 - **Indicatori** (pulsante in alto nel grafico): RSI attivo di default, poi SMA (fino a 3, periodi a scelta), EMA, Bande di Bollinger, MACD e Volume, ognuno con i suoi periodi. Le scelte valgono per tutti i grafici e restano salvate.
@@ -86,9 +86,7 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 
 ## Lingua
 
-- L'app è in **inglese** di default; il selettore **EN / IT** in alto a destra passa all'italiano (anche grafici, tabelle e setup).
-- La scelta viene ricordata per ogni utente (`settings.json`) e resta nel link (`?lang=it`), così vale anche per la pagina di accesso.
-- I testi sono tutti in `scanner/i18n.py`; le etichette di condizioni e parametri dei setup sono in `scanner/setups.py`.
+- L'app è in **inglese**. I testi sono tutti in `scanner/i18n.py`, con anche la traduzione italiana: per rimettere l'italiano basta cambiare la riga `st.session_state["lang"] = "en"` in `app.py`.
 
 ## Watchlist
 

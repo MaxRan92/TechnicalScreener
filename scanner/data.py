@@ -160,15 +160,18 @@ def download_one(ticker: str, period: str = "5y") -> pd.DataFrame:
 # --------------------------------------------------------------------------- #
 # Intraday (grafico orario e candela della seduta in corso)
 # --------------------------------------------------------------------------- #
-def download_intraday(ticker: str, period: str = "5d", interval: str = "1h") -> tuple[pd.DataFrame, str, str]:
+def download_intraday(ticker: str, period: str = "5d", interval: str = "1h",
+                      days: int | None = None) -> tuple[pd.DataFrame, str, str]:
     """Barre intraday dell'orario di borsa regolare, con l'ora LOCALE della borsa (indice senza fuso).
     Ritorna (barre, fuso della borsa, ora dello scarico). Barre vuote se Yahoo non risponde.
-    Yahoo dà le barre orarie al massimo per gli ultimi 730 giorni."""
+    days = quanti giorni indietro (al posto di period). Limiti di Yahoo: barre orarie per gli ultimi
+    730 giorni, barre da 5 minuti per gli ultimi 60."""
     import yfinance as yf
 
     fetched = pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds")
     try:
-        df = yf.Ticker(ticker).history(period=period, interval=interval, auto_adjust=True, prepost=False)
+        when = {"start": (pd.Timestamp.now() - pd.Timedelta(days=days)).strftime("%Y-%m-%d")} if days else {"period": period}
+        df = yf.Ticker(ticker).history(interval=interval, auto_adjust=True, prepost=False, **when)
     except Exception:
         return pd.DataFrame(), "", fetched
     if df is None or df.empty:

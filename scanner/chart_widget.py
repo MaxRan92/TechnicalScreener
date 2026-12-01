@@ -26,7 +26,8 @@ def _ms(ts: pd.Timestamp) -> int:
     return int(pd.Timestamp(ts).tz_localize(None).value // 1_000_000)
 
 
-TIMEFRAMES = ("H", "D", "W", "M")   # orario, giornaliero, settimanale, mensile
+TIMEFRAMES = ("5m", "H", "D", "W", "M")   # 5 minuti, orario, giornaliero, settimanale, mensile
+INTRADAY = ("5m", "H")
 
 
 def to_monthly(daily: pd.DataFrame) -> pd.DataFrame:
@@ -55,10 +56,11 @@ def _num(x: float) -> float:
     return float(f"{float(x):.6g}")
 
 
-def bars(daily: pd.DataFrame, timeframe: str, hourly: pd.DataFrame | None = None) -> list[list]:
-    """Candele compatte [ms, open, high, low, close, volume] per il timeframe scelto."""
-    if timeframe == "H":
-        data = hourly if hourly is not None else pd.DataFrame()
+def bars(daily: pd.DataFrame, timeframe: str, intraday: pd.DataFrame | None = None) -> list[list]:
+    """Candele compatte [ms, open, high, low, close, volume] per il timeframe scelto
+    (5m e 1H dalle barre intraday passate in `intraday`)."""
+    if timeframe in INTRADAY:
+        data = intraday if intraday is not None else pd.DataFrame()
     elif timeframe == "W":
         data = ind.to_weekly(daily)
     elif timeframe == "M":
@@ -103,7 +105,7 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
 
 
 def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str = "W", *,
-                  hourly: pd.DataFrame | None = None, live: bool = False, updated: str = "",
+                  intraday: pd.DataFrame | None = None, live: bool = False, updated: str = "",
                   drawings: list[dict] | None = None, note: str = "", context: str | None = None,
                   subtitle: str = "", height: int = 480, key: str = "chart", status: dict | None = None,
                   prefs: dict | None = None, dirty: bool = False):
@@ -112,9 +114,9 @@ def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str
     Ritorna l'ultima azione del grafico: save_drawings, save_gallery, prefs o tf (oppure None)."""
     notice = ""
     tf = timeframe if timeframe in TIMEFRAMES else "W"
-    cs = bars(daily, tf, hourly)
-    if not cs and tf == "H":                      # orario non disponibile (Yahoo non risponde)
-        notice, tf = t("chart.no_hourly"), "D"
+    cs = bars(daily, tf, intraday)
+    if not cs and tf in INTRADAY:                 # intraday non disponibile (Yahoo non risponde)
+        notice, tf = t("chart.no_intraday"), "D"
         cs = bars(daily, tf)
     if not cs:
         return None
@@ -127,8 +129,8 @@ def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str
         sub = t("chart.sub_live", tf=t(f"tf.{tf}"), ts=updated, c=f"{last[4]:.2f}")
     else:
         # settimanale e mensile: la data dell'ultima seduta, non quella dell'etichetta della barra
-        when = pd.Timestamp(last[0], unit="ms") if tf == "H" else daily.index[-1]
-        sub = t("chart.sub", tf=t(f"tf.{tf}"), d=when.strftime("%Y-%m-%d %H:%M") if tf == "H" else when.date(),
+        when = pd.Timestamp(last[0], unit="ms") if tf in INTRADAY else daily.index[-1]
+        sub = t("chart.sub", tf=t(f"tf.{tf}"), d=when.strftime("%Y-%m-%d %H:%M") if tf in INTRADAY else when.date(),
                 c=f"{last[4]:.2f}")
     return _get_component()(
         candles=cs, overlays=ovs, symbol=symbol, timeframe=tf, subtitle=sub, note=note, live=live,

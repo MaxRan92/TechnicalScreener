@@ -27,30 +27,9 @@ st.set_page_config(page_title="PB Technical Screener", page_icon=str(ROOT / "ass
 
 
 # --------------------------------------------------------------------------- #
-# Lingua: inglese di default; la scelta resta nel link (?lang=it) e viene salvata per utente
+# Lingua: l'app è in inglese (i testi italiani restano in scanner/i18n.py)
 # --------------------------------------------------------------------------- #
-if "lang" not in st.session_state:
-    _qp = st.query_params.get("lang")
-    st.session_state["lang"] = _qp if _qp in i18n.LANGS else i18n.DEFAULT
-    st.session_state["_lang_check_store"] = _qp not in i18n.LANGS   # da confrontare con la preferenza salvata
-
-
-def _on_lang_change():
-    st.session_state["lang"] = st.session_state["lang_widget"]
-    st.query_params["lang"] = st.session_state["lang"]
-    st.session_state["_lang_save"] = True
-
-
-def lang_bar() -> None:
-    """Selettore EN / IT in alto a destra."""
-    if st.session_state.get("lang_widget") not in i18n.LANGS:
-        st.session_state["lang_widget"] = st.session_state["lang"]
-    with st.container(key="lang_bar"):
-        st.segmented_control("Language", list(i18n.LANGS), format_func=str.upper, key="lang_widget",
-                             required=True, on_change=_on_lang_change, label_visibility="collapsed",
-                             help=" / ".join(i18n.LANGS.values()))
-
-
+st.session_state["lang"] = "en"
 st.html(ui.css())
 
 
@@ -77,7 +56,6 @@ def access_emails(store) -> list[str]:
 
 
 def login_page(message: str = "") -> None:
-    lang_bar()
     st.html(ui.header())
     st.html(ui.login_card(message))
     c = st.columns([1.3, 1, 1.3])[1]
@@ -109,18 +87,6 @@ if CLOUD:
 else:
     EMAIL, IS_ADMIN, ROOT_STORE = None, True, None
     STORE = LocalStore(ROOT)
-
-# lingua salvata dall'utente (all'apertura) / salvataggio della nuova scelta
-if st.session_state.pop("_lang_check_store", False):
-    _saved_lang = i18n.load_lang(STORE)
-    if _saved_lang and _saved_lang != st.session_state["lang"]:
-        st.session_state["lang"] = st.session_state["lang_widget"] = _saved_lang
-if st.session_state.pop("_lang_save", False):
-    try:
-        i18n.save_lang(STORE, st.session_state["lang"])
-    except Exception:
-        pass
-
 
 # --------------------------------------------------------------------------- #
 # Dati (in cache per non riscaricare a ogni click)
@@ -262,9 +228,31 @@ def intraday_history(sym: str):
         return pd.DataFrame(), "", ""
 
 
+@st.cache_data(ttl=20, show_spinner=False)
+def intraday5_recent(sym: str):
+    """Barre da 5 minuti della seduta in corso (solo quando il grafico è sul 5m)."""
+    return data.download_intraday(sym, period="1d", interval="5m")
+
+
+@st.cache_data(ttl=600, show_spinner=False)
+def _intraday5_history(sym: str):
+    df, tz, fetched = data.download_intraday(sym, interval="5m", days=59)
+    if len(df):
+        return df, tz, fetched
+    raise LookupError(sym)
+
+
+def intraday5_history(sym: str):
+    """Barre da 5 minuti degli ultimi 60 giorni (il massimo di Yahoo), riscaricate ogni 10 minuti."""
+    try:
+        return _intraday5_history(sym)
+    except LookupError:
+        return pd.DataFrame(), "", ""
+
+
 def live_chart(daily: pd.DataFrame | None, sym: str, name: str, ov, key: str, *, tf_default="W",
                setup_name: str = "", context: str | None = None, saved_drawings: list | None = None,
-               saved_note: str = "", saved_caption: str = "", chart_id: str | None = None, before_chart=None) -> None:
+               saved_note: str = "", chart_id: str | None = None, before_chart=None) -> None:
     """Titolo con prezzo e variazione, pulsante watchlist e grafico disegnabile.
 
     I disegni salvati per il titolo vengono ricaricati (o, per i grafici fatti con la versione
@@ -295,32 +283,30 @@ def live_chart(daily: pd.DataFrame | None, sym: str, name: str, ov, key: str, *,
         if draft and (draft["symbol"] != sym or draft.get("context") != context):
             st.session_state.pop(f"draft_{key}", None)
             draft = None
-        # la riga di testo c'è sempre: se comparisse solo dopo il salvataggio, il grafico verrebbe ricreato
         if context:
             draw, note = saved_drawings, saved_note
-            st.caption(saved_caption)
         else:
             layer = drawings.get(STORE, sym)
             draw, note = None, ""
             if layer:
                 draw, note = layer.get("drawings", []), layer.get("note", "")
-                st.caption(t("chart.cap_layer", sym=sym, ts=fmt_ts(layer.get("updated_at", ""))))
             else:
                 prev = saved.list_saved(STORE, sym)
                 if prev:
                     draw, note = prev[0]["drawings"], prev[0].get("note", "")
-                    st.caption(t("chart.cap_gallery", sym=sym, d=fmt_date(prev[0]["updated_at"][:10])))
-                else:
-                    st.caption(t("chart.cap_hint"))
         dirty = False
         if draft:
             draw, note, dirty = draft["drawings"], draft["note"], draft["dirty"]
         tf = st.session_state.get(f"tf_{key}", tf_default)
-        hourly = None
+        bars_in = None
         if tf == "H":
-            hourly = data.combine_intraday(intraday_history(sym)[0], rec)
+            bars_in = data.combine_intraday(intraday_history(sym)[0], rec)
+        elif tf == "5m":
+            rec5, _, fetched5 = intraday5_recent(sym)
+            bars_in = data.combine_intraday(intraday5_history(sym)[0], rec5)
+            fetched = fetched5 or fetched
         updated = pd.Timestamp(fetched).strftime("%H:%M:%S") if fetched else ""
-        val = chart_widget.drawing_chart(dl, sym, ov, tf, hourly=hourly, live=live, updated=updated,
+        val = chart_widget.drawing_chart(dl, sym, ov, tf, intraday=bars_in, live=live, updated=updated,
                                          drawings=draw, note=note, context=context, key=f"chart_{key}",
                                          status=st.session_state.get("_save_status"), prefs=chart_prefs(),
                                          dirty=dirty)
@@ -484,18 +470,12 @@ if scan_state and PRICES:
 LATEST = str((scan_state or {}).get("meta", {}).get("date") or (prices_meta or {}).get("last_date") or "")[:10]
 
 
-def new_today_text(n: int) -> str:
-    return t("res.new_today_1" if n == 1 else "res.new_today", n=n)
-
-
 def new_today(res: pd.DataFrame) -> pd.Series:
     """Titoli entrati nello screener nell'ultima seduta."""
     if res.empty or "signal_date" not in res or not LATEST:
         return pd.Series(False, index=res.index)
     return res["signal_date"].astype(str).str[:10] == LATEST
 
-all_rows = pd.concat([df for df in (scan_state or {}).get("results", {}).values() if len(df)], ignore_index=True) \
-    if scan_state and any(len(df) for df in scan_state["results"].values()) else pd.DataFrame()
 
 
 def rows_text(n_rows: int) -> str:
@@ -505,20 +485,8 @@ def rows_text(n_rows: int) -> str:
 # --------------------------------------------------------------------------- #
 # Testata e indicatori di sintesi
 # --------------------------------------------------------------------------- #
-lang_bar()
 hdr_right = fmt_date(prices_meta["last_date"]) if prices_meta else ""
 st.html(ui.header(hdr_right, t("hdr.scan_at", ts=fmt_ts(scan_state["meta"]["run_at"])) if scan_state else ""))
-dist = all_rows["dist_to_res"] if "dist_to_res" in all_rows else pd.Series(dtype=float)
-st.html(ui.kpis([
-    (t("kpi.prices"), fmt_date(prices_meta["last_date"]) if prices_meta else "–",
-     t("kpi.prices_sub", n=n_tickers(prices_meta["n"]), ts=fmt_ts(prices_meta["downloaded_at"])) if prices_meta
-     else t("kpi.db_empty"), ui.TEAL),
-    (t("kpi.signals"), str(len(all_rows)),
-     new_today_text(int(new_today(all_rows).sum())) if scan_state else t("kpi.no_scan"), ui.TEAL),
-    (t("kpi.breakouts"), str(int((dist > 0).sum())), t("kpi.breakouts_sub"), ui.GREEN),
-    (t("kpi.near"), str(int(((dist >= -0.03) & (dist <= 0)).sum())), t("kpi.near_sub"), ui.ORANGE),
-    (t("kpi.watch"), str(len(watchlist.load(STORE))), t("kpi.watch_sub"), "#3b82f6"),
-]))
 
 if st.session_state.get("_save_toast"):
     st.toast(st.session_state.pop("_save_toast"))
@@ -603,7 +571,6 @@ def show_results(res: pd.DataFrame, prices: dict | None, key: str, res_setup: di
         st.info(t("res.none"))
         return
     view, styled = ui.pretty(public_columns(res), highlight=res.index[new_today(res)])
-    st.caption(t("res.click"))
     i = clickable_table(view, styled, key)
     row = res.iloc[i]
     sym = row["symbol"]
@@ -648,41 +615,42 @@ with tab_scan:
 
     # ------------------------------------------------------------------ una riga: prezzi · setup · esegui
     do_update = None
-    last_txt = html.escape(t("ctl.last_update", ts=fmt_ts(db_stats["updated_at"] or ""),
-                             last=fmt_date(db_stats["last_date"]))) if db_stats["n_symbols"] else ""
-    c_db, c_set, c_run = st.columns([2.3, 4, 1.3], vertical_alignment="top")
+    if db_stats["n_symbols"]:
+        db_note = t("ctl.last_update", ts=fmt_ts(db_stats["updated_at"] or ""))
+    else:
+        db_note = t("ctl.db_not_ready") if CLOUD else t("ctl.db_empty")
+    c_db, c_set, c_run = st.container(key="ctl_row").columns([2.3, 4, 1.3], vertical_alignment="top")
     with c_db.container(gap=None):
         st.html(ui.ctl_label())
         if CLOUD:
-            if IS_ADMIN:
-                if st.button(t("ctl.update_db"), width="stretch", key="btn_dispatch", help=t("run.now_help")):
-                    try:
-                        remote.dispatch_update(GH_REPO, GH_TOKEN)
-                        cloud_last_run.clear()
-                        cloud_stamp.clear()
-                        st.toast(t("run.started"))
-                    except Exception as e:
-                        st.error(t("run.err", e=e))
-            else:
-                st.html(f'<div class="ctl-label" style="margin:.45rem 0 0">{html.escape(t("ctl.db"))}</div>')
-            sub = last_txt + " · " + html.escape(t("ctl.auto")) if PRICES else html.escape(t("db.cloud_missing"))
+            # online i prezzi si aggiornano da soli ogni sera; l'amministratore può avviare subito l'aggiornamento
+            tip = t("ctl.auto_help")
             run_info = cloud_last_run() if IS_ADMIN else None
-            if run_info:
-                if run_info["status"] == "completed":
-                    stato = t({"success": "run.completed", "failure": "run.failed", "cancelled": "run.cancelled"}
-                              .get(run_info["conclusion"], "run.finished"))
-                elif run_info["status"] in ("in_progress", "queued"):
-                    stato = t(f"run.{run_info['status']}")
-                else:
-                    stato = run_info["status"]
-                sub += "<br>" + t("ctl.run_info", state=html.escape(stato), ts=html.escape(fmt_ts(run_info["started"])),
-                                  url=html.escape(run_info["url"], quote=True))
-            st.html(ui.ctl_sub(sub))
+            if IS_ADMIN:
+                tip = t("run.now_help")
+                if run_info:
+                    if run_info["status"] == "completed":
+                        stato = t({"success": "run.completed", "failure": "run.failed", "cancelled": "run.cancelled"}
+                                  .get(run_info["conclusion"], "run.finished"))
+                    elif run_info["status"] in ("in_progress", "queued"):
+                        stato = t(f"run.{run_info['status']}")
+                    else:
+                        stato = run_info["status"]
+                    tip += "\n\n" + t("ctl.run_info", state=stato, ts=fmt_ts(run_info["started"]), url=run_info["url"])
+            if st.button(t("ctl.update_db") if IS_ADMIN else t("ctl.db"), width="stretch", key="btn_db",
+                         type="primary" if IS_ADMIN else "secondary", disabled=not IS_ADMIN, help=tip):
+                try:
+                    remote.dispatch_update(GH_REPO, GH_TOKEN)
+                    cloud_last_run.clear()
+                    cloud_stamp.clear()
+                    st.toast(t("run.started"))
+                except Exception as e:
+                    st.error(t("run.err", e=e))
         else:
             b1, b2 = st.columns([2.4, 1], gap="xsmall")
             empty = not db_stats["n_symbols"]
             if b1.button(t("ctl.create_db") if empty else t("ctl.update_db"), type="primary", width="stretch",
-                         key="btn_update", help=t("db.empty") if empty else t("db.update_help")):
+                         key="btn_db", help=t("db.empty") if empty else t("db.update_help")):
                 do_update = {}
             with b2.popover(t("ctl.options"), width="stretch"):
                 if empty:
@@ -702,7 +670,7 @@ with tab_scan:
                     sure = st.checkbox(t("ctl.rebuild_sure"), key="db_rebuild_sure")
                     if st.button(t("db.rebuild"), disabled=not sure, key="btn_rebuild"):
                         do_update = {"rebuild": True}
-            st.html(ui.ctl_sub(last_txt or html.escape(t("ctl.db_empty"))))
+        st.html(ui.button_note("btn_db", db_note))   # ultimo aggiornamento, in piccolo dentro il pulsante
     with c_set.container(gap=None):
         st.html(ui.ctl_label(t("run.setups")))
         default_sel = [s["name"] for s in setups_now if s.get("enabled", True)] or [setups_now[0]["name"]]
@@ -727,14 +695,8 @@ with tab_scan:
 
     # ------------------------------------------------------------------ risultati
     if scan_state:
-        st.html(ui.section(t("sec.results", ts=fmt_ts(scan_state["meta"]["run_at"]),
-                             d=fmt_date(scan_state["meta"].get("date", "")))))
         for name, res in scan_state["results"].items():
-            k_new = int(new_today(res).sum())
-            title = t("sec.setup_n", name=name, n=n_tickers(len(res)))
-            if k_new:
-                title += "  ·  " + new_today_text(k_new)
-            st.html(ui.section(title))
+            st.html(ui.setup_title(name, t("hdr.scan_at", ts=fmt_ts(scan_state["meta"]["run_at"]))))
             show_results(res, PRICES, f"scan_{name}", setups_by_name.get(name, setup))
 
 # --------------------------------------------------------------------------- #
@@ -792,8 +754,7 @@ with tab_saved:
         else:
             live_chart(daily, item["symbol"], item.get("note", ""), None, f"saved_{item['id']}",
                        tf_default=item.get("timeframe", "W"), setup_name=item.get("setup", ""), context=item["id"],
-                       saved_drawings=item["drawings"], saved_note=item.get("note", ""),
-                       saved_caption=t("sv.cap", ts=fmt_ts(item["updated_at"])), chart_id=item["id"])
+                       saved_drawings=item["drawings"], saved_note=item.get("note", ""), chart_id=item["id"])
         st.divider()
 
     if not items:
@@ -883,7 +844,6 @@ with tab_watch:
         wl = pd.DataFrame(rows)
         st.html(ui.section(t("wl.section", n=n_tickers(len(wl)))))
         view, styled = ui.pretty(wl)
-        st.caption(t("wl.click"))
         i = clickable_table(view, styled, "watch")
         r = wl.iloc[i]
         sym = r["symbol"]

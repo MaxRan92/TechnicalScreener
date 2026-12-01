@@ -18,12 +18,11 @@ CSS = f"""
 /* layout */
 .block-container {{ padding-top: 1.4rem; padding-bottom: 2rem; max-width: 1500px; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
-/* selettore della lingua, in alto a destra */
-.st-key-lang_bar {{ align-items: flex-end; margin: -10px 0 -6px; }}
-.st-key-lang_bar button p {{ font-size: .72rem; font-weight: 700; letter-spacing: .08em; }}
 /* riga dei comandi dello scanner */
 .ctl-label {{ font-size: .875rem; color: {TEXT}; line-height: 1.25rem; height: 1.25rem; margin-bottom: .3rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
+.st-key-ctl_row [data-testid="stButton"] button, .st-key-ctl_row [data-testid="stPopover"] button {{ min-height: 44px; }}
+.st-key-ctl_row [data-testid="stMultiSelect"] div[role="group"][data-rac] {{ min-height: 44px; }}   /* stessa altezza in tutta la riga */
 .ctl-sub {{ font-size: .74rem; color: {MUTED}; line-height: 1.35; margin-top: .4rem; }}
 .ctl-sub a {{ color: {MUTED}; }}
 /* intestazione */
@@ -55,17 +54,28 @@ header[data-testid="stHeader"] {{ background: transparent; }}
 /* titoli di sezione */
 .section {{ font-size: .72rem; color: {MUTED}; text-transform: uppercase; letter-spacing: .12em; font-weight: 600;
   margin: 6px 0 8px; padding-bottom: 6px; border-bottom: 1px solid {BORDER}; }}
+.section .setup-name {{ color: {TEAL}; }}
+.section .setup-sub {{ margin-left: 14px; }}
 .ticker-head {{ display:flex; align-items:baseline; gap: 12px; margin: 10px 0 2px; }}
 .ticker-head .sym {{ font-size: 1.25rem; font-weight: 700; color: {TEXT}; letter-spacing: .02em; }}
 .ticker-head .nm {{ font-size: .9rem; color: {MUTED}; }}
 .ticker-head .px {{ font-size: .9rem; color: {TEXT}; font-variant-numeric: tabular-nums; }}
 .pos {{ color: {GREEN}; }} .neg {{ color: {RED}; }}
-/* tabs */
-.stTabs [data-baseweb="tab-list"] {{ gap: 22px; border-bottom: 1px solid {BORDER}; }}
-.stTabs [data-baseweb="tab"] {{ height: 40px; padding: 0 2px; }}
-.stTabs button[role="tab"] p, .stTabs button[role="tab"] div {{ font-size: .76rem !important; font-weight: 600 !important;
-  text-transform: uppercase; letter-spacing: .1em; color: {MUTED}; }}
-.stTabs button[role="tab"][aria-selected="true"] p, .stTabs button[role="tab"][aria-selected="true"] div {{ color: {TEXT}; }}
+/* schede: pulsanti affiancati, come i timeframe del grafico */
+.stTabs [role="tablist"] {{ gap: 0 !important; border: 0 !important; box-shadow: none !important; margin-bottom: 14px; }}
+.stTabs [role="tablist"]::before, .stTabs [role="tablist"]::after {{ display: none !important; }}
+.stTabs [data-testid="stTab"] {{ height: 44px; padding: 0 30px !important; margin: 0 0 0 -1px; border: 1px solid {BORDER};
+  background: {PANEL}; display: flex; align-items: center; justify-content: center; transition: background .15s; }}
+.stTabs [data-testid="stTab"]:first-child {{ border-radius: 8px 0 0 8px; margin-left: 0; }}
+.stTabs [data-testid="stTab"]:last-child {{ border-radius: 0 8px 8px 0; }}
+.stTabs [data-testid="stTab"]:hover {{ background: #18233a; }}
+.stTabs [data-testid="stTab"] p {{ font-size: .84rem !important; font-weight: 700 !important; letter-spacing: .09em;
+  text-transform: uppercase; color: {MUTED}; margin: 0; }}
+.stTabs [data-testid="stTab"]:hover p {{ color: {TEXT}; }}
+.stTabs [data-testid="stTab"][aria-selected="true"] {{ border-color: #14b8a6; background: rgba(20,184,166,.13);
+  position: relative; z-index: 1; }}
+.stTabs [data-testid="stTab"][aria-selected="true"] p {{ color: {TEAL}; }}
+.stTabs [data-testid="stTab"] > div[data-rac] {{ display: none; }}   /* sottolineatura della scheda attiva */
 /* sidebar */
 section[data-testid="stSidebar"] h2, section[data-testid="stSidebar"] h3 {{
   font-size: .7rem !important; text-transform: uppercase; letter-spacing: .12em; color: {MUTED} !important; font-weight: 600 !important;
@@ -154,6 +164,22 @@ def ctl_label(text: str = "") -> str:
 def ctl_sub(text_html: str) -> str:
     """Riga di testo piccola sotto un comando (accetta HTML già sicuro)."""
     return f'<div class="ctl-sub">{text_html}</div>'
+
+
+def button_note(key: str, text: str) -> str:
+    """Riga piccola DENTRO un pulsante (es. ultimo aggiornamento sotto "Update price database")."""
+    esc = text.replace("\\", "\\\\").replace('"', '\\"')
+    sel = f".st-key-{key} button"
+    return (f'<style>{sel} [data-testid="stMarkdownContainer"]::after {{ content: "{esc}"; display: block; '
+            f'font-size: .66rem; font-weight: 500; letter-spacing: .01em; opacity: .78; margin-top: 1px; }}'
+            f'{sel} p {{ line-height: 1.15; }} {sel} {{ padding-top: 2px; padding-bottom: 2px; }}'
+            f'{sel}:disabled {{ opacity: 1; cursor: default; color: {TEXT}; border-color: {BORDER}; }}</style>')
+
+
+def setup_title(name: str, sub: str = "") -> str:
+    """Titolo dei risultati di un setup (in verde) con l'ora dello scan (in grigio)."""
+    extra = f'<span class="setup-sub">{html.escape(sub)}</span>' if sub else ""
+    return f'<div class="section"><span class="setup-name">{html.escape(name)}</span>{extra}</div>'
 
 
 def section(title: str) -> str:
