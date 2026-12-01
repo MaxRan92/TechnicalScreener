@@ -12,7 +12,7 @@ setups:
   conditions:
   - type: lateral_base
     params:
-      min_weeks: 52
+      min_weeks: 104
       max_weeks: 260
       step_weeks: 2
       exclude_recent_weeks: 1
