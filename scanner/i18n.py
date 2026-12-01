@@ -67,6 +67,7 @@ S: dict[str, tuple[str, str]] = {
     "tab.chart": ("Search", "Cerca"),
     "tab.saved": ("Saved charts", "Grafici salvati"),
     "tab.users": ("Users", "Utenti"),
+    "tab.alerts": ("Alerts", "Alert"),
 
     # ---------------------------------------------------------------- sidebar (setup)
     "sb.signed_in": ("Signed in as **{email}**", "Accesso come **{email}**"),
@@ -217,6 +218,40 @@ S: dict[str, tuple[str, str]] = {
     "sv.delete": ("Delete", "Elimina"),
     "sv.delete_q": ("Delete the {sym} chart?", "Eliminare il grafico di {sym}?"),
     "sv.delete_ok": ("Confirm deletion", "Conferma eliminazione"),
+
+    # ---------------------------------------------------------------- alert via email
+    "al.section": ("Daily email alert", "Alert giornaliero via email"),
+    "al.enabled": ("Send me the daily email", "Inviami la mail ogni giorno"),
+    "al.email": ("Email address", "Indirizzo email"),
+    "al.setup": ("Screener (saved setup)", "Screener (setup salvato)"),
+    "al.send_empty": ("Send the email also when there are no new tickers", "Invia la mail anche quando non ci sono titoli nuovi"),
+    "al.save": ("Save alert", "Salva alert"),
+    "al.saved": ("Alert saved", "Alert salvato"),
+    "al.preview": ("Preview today's email", "Anteprima della mail di oggi"),
+    "al.test": ("Send test email", "Invia mail di prova"),
+    "al.test_sent": ("Test email sent to {email}", "Mail di prova inviata a {email}"),
+    "al.test_err": ("Email not sent: {e}", "Mail non inviata: {e}"),
+    "al.bad_email": ("Enter a valid email address.", "Inserisci un indirizzo email valido."),
+    "al.no_prices": ("The price database is not available yet.", "Il database prezzi non è ancora disponibile."),
+    "al.computing": ("Running the screener…", "Eseguo lo screener…"),
+    "al.how": ("Every trading day at 22:05 (Italian time), 5 minutes after the US close, prices are updated and you "
+               "receive the tickers that entered the selected screener on that session: the same rows highlighted in "
+               "yellow in the Scanner, with a table on top and their charts below.",
+               "Ogni giorno di borsa alle 22:05 (ora italiana), 5 minuti dopo la chiusura USA, i prezzi si aggiornano e "
+               "ricevi i titoli entrati nello screener scelto in quella seduta: le stesse righe evidenziate in giallo "
+               "nello Scanner, con la tabella sopra e i grafici sotto."),
+    "al.uses_saved": ("The alert uses the setup as saved in the left panel (press Save there after changing it).",
+                      "L'alert usa il setup così come è salvato nel pannello a sinistra (premi Save lì dopo averlo modificato)."),
+    "al.status_on": ("Active: next email after the next US close, to {email}.",
+                     "Attivo: prossima mail dopo la prossima chiusura USA, a {email}."),
+    "al.status_off": ("Not active.", "Non attivo."),
+    "al.local": ("Local version: the automatic evening email is sent by the online version (GitHub Actions). "
+                 "Here you can preview it and send a test.",
+                 "Versione locale: la mail automatica della sera la invia la versione online (GitHub Actions). "
+                 "Qui puoi vederne l'anteprima e mandare una prova."),
+    "al.no_smtp": ("Test emails need the [smtp] section in the app secrets.",
+                   "Per le mail di prova serve la sezione [smtp] nei secrets dell'app."),
+    "al.preview_of": ("Preview · prices as of {d}", "Anteprima · prezzi al {d}"),
 
     # ---------------------------------------------------------------- utenti (amministratore)
     "us.section": ("Authorized users", "Utenti autorizzati"),

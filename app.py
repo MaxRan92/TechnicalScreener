@@ -14,7 +14,7 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from scanner import chart_widget, data, drawings, i18n, pricedb, remote, saved, ui, watchlist
+from scanner import alerts, chart_widget, data, drawings, i18n, pricedb, remote, saved, ui, watchlist
 from scanner import indicators as ind
 from scanner.i18n import fmt_date, fmt_ts, n_tickers, t
 from scanner.scan import (add_signal_dates, load_user_config, loosest_filters, public_columns, run_setup,
@@ -496,10 +496,10 @@ if st.session_state.get("_save_toast"):
 if st.session_state.get("_save_error"):
     st.error(st.session_state.pop("_save_error"))
 
-_tab_keys = ["scanner", "watchlist", "chart", "saved"] + (["users"] if CLOUD and IS_ADMIN else [])
+_tab_keys = ["scanner", "watchlist", "chart", "saved", "alerts"] + (["users"] if CLOUD and IS_ADMIN else [])
 _tabs = st.tabs([t(f"tab.{k}") for k in _tab_keys])
-tab_scan, tab_watch, tab_chart, tab_saved = _tabs[:4]
-tab_users = _tabs[4] if len(_tabs) > 4 else None
+tab_scan, tab_watch, tab_chart, tab_saved, tab_alerts = _tabs[:5]
+tab_users = _tabs[5] if len(_tabs) > 5 else None
 
 # --------------------------------------------------------------------------- #
 # Sidebar: modifica dei setup
@@ -857,6 +857,73 @@ with tab_watch:
             d = get_one(sym)
         ov_w = compute_overlay(d, setup) if d is not None and len(d) else None
         live_chart(d, sym, r["name"], ov_w, "watch", setup_name=setup["name"])
+
+# --------------------------------------------------------------------------- #
+# Scheda Alerts: mail giornaliera con i titoli entrati oggi nello screener scelto
+# --------------------------------------------------------------------------- #
+def smtp_settings() -> dict | None:
+    sm = {k: _secret("smtp", k, "") for k in ("host", "port", "user", "password", "sender")}
+    return sm if sm["user"] and sm["password"] else None
+
+
+with tab_alerts:
+    cur = alerts.load(STORE)
+    saved_setups = cfg["setups"]
+    names = [s_["name"] for s_ in saved_setups]
+    st.html(ui.section(t("al.section")))
+    left, right = st.columns([1.15, 1], gap="large")
+    with left:
+        al_on = st.toggle(t("al.enabled"), cur["enabled"], key="al_enabled")
+        al_email = st.text_input(t("al.email"), cur["email"] or (EMAIL or ""), key="al_email",
+                                 placeholder="name@gmail.com").strip()
+        al_setup = st.selectbox(t("al.setup"), names, key="al_setup",
+                                index=names.index(cur["setup"]) if cur["setup"] in names else 0)
+        al_empty = st.checkbox(t("al.send_empty"), cur["send_empty"], key="al_empty")
+        b1, b2, b3 = st.columns(3)
+        do_save = b1.button(t("al.save"), type="primary", width="stretch", key="al_save")
+        do_prev = b2.button(t("al.preview"), width="stretch", key="al_prev")
+        smtp = smtp_settings()
+        do_test = b3.button(t("al.test"), width="stretch", key="al_test", disabled=smtp is None,
+                            help=None if smtp else t("al.no_smtp"))
+    with right:
+        st.write(t("al.how"))
+        st.write(t("al.uses_saved"))
+        if not CLOUD:
+            st.write(t("al.local"))
+        st.write(t("al.status_on", email=cur["email"]) if cur["enabled"] and cur["email"] else t("al.status_off"))
+
+    if (do_save or do_test) and (al_on or do_test) and "@" not in al_email:
+        st.warning(t("al.bad_email"))
+    elif do_save:
+        alerts.save(STORE, {"enabled": al_on, "email": al_email, "setup": al_setup, "send_empty": al_empty,
+                            "setup_def": next((s_ for s_ in saved_setups if s_["name"] == al_setup), None)})
+        st.toast(t("al.saved"))
+        st.rerun()
+    if do_prev or do_test:
+        if not PRICES:
+            st.warning(t("al.no_prices"))
+        else:
+            stp = next(s_ for s_ in saved_setups if s_["name"] == al_setup)
+            day = alerts.last_session(PRICES)
+            key_prev = (json.dumps(stp, sort_keys=True, default=str), day)
+            if st.session_state.get("_al_prev_key") != key_prev:
+                with st.spinner(t("al.computing")):
+                    st.session_state["_al_prev"] = alerts.find_new(stp, PRICES, UNIVERSE, day)
+                st.session_state["_al_prev_key"] = key_prev
+            new = st.session_state["_al_prev"]
+            app_url = _secret("cloud", "app_url", "")
+            if do_test:
+                try:
+                    subj, page, imgs = alerts.build_email(al_setup, day, new, PRICES, app_url)
+                    alerts.send_email(smtp, al_email, "[Test] " + subj, page, imgs)
+                    st.success(t("al.test_sent", email=al_email))
+                except Exception as e:
+                    st.error(t("al.test_err", e=f"{type(e).__name__}: {e}"))
+            subj, page, _ = alerts.build_email(al_setup, day, new, PRICES, app_url, inline="data")
+            st.html(ui.section(t("al.preview_of", d=fmt_date(day))))
+            st.write(f"**{subj}**")
+            with st.container(border=True):
+                st.html(page)
 
 # --------------------------------------------------------------------------- #
 # Scheda Utenti (solo amministratore, online)

@@ -87,6 +87,17 @@ L'app può essere pubblicata gratis su Streamlit Community Cloud, con accesso tr
 - **Salva in galleria**: aggiunge un'istantanea (disegni, nota e immagine) alla scheda **Grafici salvati**. Riaprendola, «Salva modifiche» la aggiorna e «Salva come nuovo» ne crea un'altra.
 - **Prezzi sempre aggiornati**: i disegni sono agganciati alle date, i prezzi arrivano dal database. I titoli in watchlist, nei grafici salvati e con disegni salvati vengono aggiornati con le nuove sedute anche se non rientrano nei filtri dei setup.
 
+## Alert via email
+
+Scheda **Alerts**: ogni utente sceglie se ricevere la mail, l'indirizzo e lo screener (uno dei setup salvati). Ogni giorno di borsa alle **22:05** (5 minuti dopo la chiusura USA) GitHub Actions aggiorna i prezzi e manda a ciascuno i titoli **entrati quel giorno** nello screener scelto (le righe gialle dello Scanner): tabella sopra, grafici settimanali sotto. Facoltativo: la mail anche senza titoli nuovi. Dalla scheda si vede l'anteprima e si manda una mail di prova.
+
+Configurazione (una volta, gratis con Gmail):
+1. Account Google → Sicurezza → verifica in due passaggi attiva → **Password per le app** → crea una password di 16 lettere.
+2. GitHub → repository → Settings → **Secrets and variables → Actions** → *New repository secret*: `SMTP_USER` (il tuo indirizzo Gmail) e `SMTP_PASSWORD` (la password per le app). Nella scheda *Variables* aggiungi `APP_URL` = indirizzo dell'app (per il link nella mail).
+3. Streamlit → Secrets: sezione `[smtp]` con `user` e `password` (servono solo per la mail di prova) e, in `[cloud]`, `app_url`.
+
+Il workflow parte alle 20:05 e alle 21:05 UTC per seguire l'ora legale americana: l'esecuzione che cade prima della chiusura non fa nulla, e le mail partono una sola volta per seduta (registro in `alerts/sent.json` nel branch `userdata`). Nei giorni di borsa chiusa non parte nessuna mail.
+
 ## Lingua
 
 - L'app è in **inglese**. I testi sono tutti in `scanner/i18n.py`, con anche la traduzione italiana: per rimettere l'italiano basta cambiare la riga `st.session_state["lang"] = "en"` in `app.py`.
@@ -118,6 +129,7 @@ scanner/saved.py        grafici salvati (saved_charts/)
 scanner/watchlist.py    watchlist (watchlist.json)
 scanner/ui.py           stile della dashboard
 scanner/i18n.py         testi dell'interfaccia in inglese e italiano
+scanner/alerts.py       alert via email (nuovi segnali del giorno, grafici, invio SMTP)
 scanner/storage.py      dove si salvano i dati utente (cartella locale o GitHub)
 scanner/remote.py       prezzi online (release GitHub) e avvio dell'aggiornamento
 update_prices.py        aggiornamento prezzi da riga di comando (usato da GitHub Actions)

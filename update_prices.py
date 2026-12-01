@@ -4,16 +4,23 @@ Usato ogni sera da GitHub Actions (.github/workflows/update-prices.yml), ma funz
     python update_prices.py                       # aggiorna data_cache/prices.db
     python update_prices.py --export export/      # ... ed esporta i file compatti
     python update_prices.py --userdata userdata/  # include filtri e watchlist di tutti gli utenti
+    python update_prices.py ... --alerts --after-close   # poi invia le email di alert (GitHub Actions)
+
+Email: credenziali SMTP nelle variabili d'ambiente SMTP_USER, SMTP_PASSWORD (Gmail: "password per
+le app"), facoltative SMTP_HOST (smtp.gmail.com), SMTP_PORT (465), SMTP_SENDER, APP_URL.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 from pathlib import Path
+
+import pandas as pd
 
 import yaml
 
-from scanner import data, pricedb
+from scanner import alerts, data, pricedb
 from scanner.scan import load_config, loosest_filters
 
 
@@ -45,12 +52,85 @@ def user_files(userdata: Path | None) -> tuple[list[dict], list[str]]:
     return setups, sorted(set(symbols))
 
 
+def us_market_closed_today() -> bool:
+    """Giorno feriale e dopo le 16:00 di New York (chiusura del mercato USA)."""
+    now = pd.Timestamp.now(tz="America/New_York")
+    return now.weekday() < 5 and now.hour >= 16
+
+
+def send_alerts(userdata: Path | None, default_cfg: dict) -> None:
+    """Email ai utenti con alert attivi: i titoli entrati oggi nello screener scelto."""
+    smtp = {"host": os.environ.get("SMTP_HOST", ""), "port": os.environ.get("SMTP_PORT", ""),
+            "user": os.environ.get("SMTP_USER", ""), "password": os.environ.get("SMTP_PASSWORD", ""),
+            "sender": os.environ.get("SMTP_SENDER", "")}
+    if not (smtp["user"] and smtp["password"]):
+        print("Alert: credenziali SMTP mancanti (SMTP_USER / SMTP_PASSWORD), nessuna email inviata.")
+        return
+    if not userdata or not userdata.exists():
+        print("Alert: nessun dato utenti.")
+        return
+    prices, univ = pricedb.load_all()
+    day = alerts.last_session(prices)
+    today = str(pd.Timestamp.now(tz="America/New_York").date())
+    if day != today:
+        print(f"Alert: l'ultima seduta nel database è {day}, non oggi ({today}): mercato chiuso, nessuna email.")
+        return
+    # una sola volta per seduta (il workflow parte due volte per seguire l'ora legale)
+    log = None
+    repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("ALERTS_TOKEN")
+    if repo and token:
+        from scanner.storage import GitHubStore
+        log = GitHubStore(repo, token, "userdata")
+        try:
+            if json.loads(log.read_text("alerts/sent.json") or "{}").get("day") == day:
+                print(f"Alert: email del {day} già inviate.")
+                return
+        except Exception:
+            pass
+    app_url = os.environ.get("APP_URL", "")
+    cache, sent = {}, 0
+    for f in sorted(userdata.glob("users/*/alerts.json")):
+        try:
+            st = {**alerts.DEFAULT, **json.loads(f.read_text(encoding="utf-8"))}
+            if not (st["enabled"] and st["email"]):
+                continue
+            cfg_file = f.parent / "config" / "setups.yaml"
+            setups = (yaml.safe_load(cfg_file.read_text(encoding="utf-8")) or {}).get("setups") if cfg_file.exists() else None
+            setup = alerts.resolve_setup(st, setups or default_cfg["setups"])
+            if not setup:
+                continue
+            k = json.dumps(setup, sort_keys=True, default=str)
+            if k not in cache:
+                cache[k] = alerts.find_new(setup, prices, univ, day)
+            new = cache[k]
+            if new.empty and not st["send_empty"]:
+                continue
+            subject, page, images = alerts.build_email(setup["name"], day, new, prices, app_url)
+            alerts.send_email(smtp, st["email"], subject, page, images)
+            sent += 1
+            print(f"Alert: inviata a {st['email'][:3]}… ({len(new)} titoli)")
+        except Exception as e:
+            print(f"Alert: errore per {f.parent.name}: {e}")
+    print(f"Alert: {sent} email inviate per la seduta del {day}.")
+    if log is not None:
+        try:
+            log.write_text("alerts/sent.json", json.dumps({"day": day, "sent": sent}), f"Alert del {day}")
+        except Exception as e:
+            print(f"Alert: registro non aggiornato: {e}")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--export", type=Path, default=None)
     ap.add_argument("--userdata", type=Path, default=None)
     ap.add_argument("--limit", type=int, default=0, help="massimo titoli nuovi da aggiungere (0 = tutti)")
+    ap.add_argument("--alerts", action="store_true", help="dopo l'aggiornamento invia le email di alert")
+    ap.add_argument("--after-close", action="store_true",
+                    help="esegue solo dopo la chiusura USA di oggi (per le esecuzioni programmate)")
     args = ap.parse_args()
+    if args.after_close and not us_market_closed_today():
+        print("Mercato USA non ancora chiuso: questa esecuzione non fa nulla (c'è quella dell'ora dopo).")
+        return
 
     cfg = load_config()
     u_setups, u_symbols = user_files(args.userdata)
@@ -63,6 +143,8 @@ def main():
     print("Riepilogo:", summary)
     if args.export:
         print("Export:", pricedb.export_parquet(args.export))
+    if args.alerts:
+        send_alerts(args.userdata, cfg)
 
 
 if __name__ == "__main__":
