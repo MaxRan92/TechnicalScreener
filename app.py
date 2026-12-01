@@ -565,6 +565,22 @@ with st.sidebar:
 
 # setup disponibili per lo scanner: quelli salvati, con le modifiche in corso per quello aperto a sinistra
 setups_now = [setup if i == idx else s for i, s in enumerate(cfg["setups"])]
+
+
+def _norm(x):
+    """Per confrontare setup senza farsi ingannare da arrotondamenti (0.6 vs 0.6000000000000001)."""
+    if isinstance(x, dict):
+        return {k: _norm(v) for k, v in x.items()}
+    if isinstance(x, list):
+        return [_norm(v) for v in x]
+    if isinstance(x, float):
+        return round(x, 8)
+    return x
+
+
+UNSAVED = _norm(setup) != _norm(cfg["setups"][idx])   # il setup aperto a sinistra ha modifiche non salvate
+if UNSAVED:
+    st.sidebar.warning(t("sb.unsaved"))
 setups_by_name = {s["name"]: s for s in setups_now}
 
 
@@ -886,6 +902,8 @@ with tab_alerts:
         do_save = b1.button(t("al.save"), type="primary", width="stretch", key="al_save")
         do_prev = b2.button(t("al.preview"), width="stretch", key="al_prev")
         smtp = smtp_settings()
+        if UNSAVED and al_setup == cfg["setups"][idx]["name"]:
+            st.warning(t("al.unsaved"))
         do_test = b3.button(t("al.test"), width="stretch", key="al_test", disabled=smtp is None,
                             help=None if smtp else t("al.no_smtp"))
     with right:

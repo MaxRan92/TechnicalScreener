@@ -87,6 +87,8 @@ S: dict[str, tuple[str, str]] = {
     "sb.select": ("Select…", "Seleziona…"),
     "sb.save": ("Save", "Salva"),
     "sb.saved": ("Setup saved.", "Setup salvato."),
+    "sb.unsaved": ("Unsaved changes: the Scanner uses them, the email alert uses the saved version.",
+                   "Modifiche non salvate: lo Scanner le usa, la mail di alert usa la versione salvata."),
     "sb.duplicate": ("Duplicate", "Duplica"),
     "sb.copy": (" (copy)", " (copia)"),
     "sb.download": ("Download setups.yaml", "Scarica setups.yaml"),
@@ -253,6 +255,10 @@ S: dict[str, tuple[str, str]] = {
     "al.no_smtp": ("Test emails need the [smtp] section in the app secrets.",
                    "Per le mail di prova serve la sezione [smtp] nei secrets dell'app."),
     "al.preview_of": ("Preview · prices as of {d}", "Anteprima · prezzi al {d}"),
+    "al.unsaved": ("This setup has unsaved changes in the left panel: the Scanner uses them, the email uses the "
+                   "saved version, so the two lists can differ. Press Save in the left panel to align them.",
+                   "Questo setup ha modifiche non salvate nel pannello a sinistra: lo Scanner le usa, la mail usa la "
+                   "versione salvata, quindi le due liste possono differire. Premi Save nel pannello per allinearle."),
 
     # ---------------------------------------------------------------- utenti (amministratore)
     "us.section": ("Authorized users", "Utenti autorizzati"),
