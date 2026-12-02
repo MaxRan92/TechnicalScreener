@@ -1,0 +1,145 @@
+"""Grafico interattivo con strumenti di disegno (componente Streamlit in scanner/chart_component)."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from . import indicators as ind
+from .i18n import get_lang, t
+
+_COMPONENT_DIR = Path(__file__).resolve().parent / "chart_component"
+_component = None
+
+
+def _get_component():
+    global _component
+    if _component is None:
+        import streamlit.components.v1 as components
+
+        _component = components.declare_component("drawing_chart", path=str(_COMPONENT_DIR))
+    return _component
+
+
+def _ms(ts: pd.Timestamp) -> int:
+    return int(pd.Timestamp(ts).tz_localize(None).value // 1_000_000)
+
+
+TIMEFRAMES = ("5m", "H", "D", "W", "M")   # 5 minuti, orario, giornaliero, settimanale, mensile
+INTRADAY = ("5m", "H")
+
+
+def to_monthly(daily: pd.DataFrame) -> pd.DataFrame:
+    m = daily.resample("MS").agg({"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"})
+    return m.dropna(subset=["Close"])
+
+
+def with_intraday(daily: pd.DataFrame | None, intraday: pd.DataFrame | None, live: bool = False) -> pd.DataFrame:
+    """Giornaliero del database + le sedute ricavate dalle barre intraday: quelle non ancora nel
+    database e, a mercato aperto, la seduta in corso aggiornata."""
+    if intraday is None or intraday.empty:
+        return daily if daily is not None else pd.DataFrame()
+    days = intraday.groupby(intraday.index.normalize()).agg(
+        {"Open": "first", "High": "max", "Low": "min", "Close": "last", "Volume": "sum"}).dropna(subset=["Close"])
+    if daily is None or daily.empty:
+        return days
+    daily = daily[["Open", "High", "Low", "Close", "Volume"]]
+    last = daily.index[-1].normalize()
+    if len(days) and days.index[-1] == last:
+        # la seduta più recente del database può essere stata salvata a mercato aperto (aggiornamento
+        # lanciato di giorno): quella ricavata dalle barre intraday è più aggiornata
+        return pd.concat([daily.iloc[:-1], days.iloc[[-1]]])
+    newer = days[days.index > last]
+    return pd.concat([daily, newer]) if len(newer) else daily
+
+
+def _num(x: float) -> float:
+    return float(f"{float(x):.6g}")
+
+
+def bars(daily: pd.DataFrame, timeframe: str, intraday: pd.DataFrame | None = None) -> list[list]:
+    """Candele compatte [ms, open, high, low, close, volume] per il timeframe scelto
+    (5m e 1H dalle barre intraday passate in `intraday`)."""
+    if timeframe in INTRADAY:
+        data = intraday if intraday is not None else pd.DataFrame()
+    elif timeframe == "W":
+        data = ind.to_weekly(daily)
+    elif timeframe == "M":
+        data = to_monthly(daily)
+    else:
+        data = daily.tail(750)
+    if data is None or data.empty:
+        return []
+    data = data.dropna(subset=["Open", "High", "Low", "Close"])
+    return [[_ms(t), _num(r.Open), _num(r.High), _num(r.Low), _num(r.Close), float(r.Volume or 0)]
+            for t, r in data.iterrows()]
+
+
+def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
+    """Resistenza/supporto/target (base) o bordi del canale, come disegni modificabili."""
+    out = []
+    if isinstance(overlay, ind.Base):
+        t0 = _ms(overlay.start)
+        for label, value, color, dashed in (
+            (t("ov.res"), overlay.resistance, "#f59e0b", False),
+            (t("ov.sup"), overlay.support, "#2dd4bf", False),
+            (t("ov.target"), overlay.target, "#22c55e", True),
+        ):
+            out.append({
+                "name": "labeledHLine",
+                "points": [{"timestamp": t0, "value": float(value)}],
+                "extendData": {"label": label},
+                "styles": {"line": {"color": color, "size": 2 if not dashed else 1,
+                                    "style": "dashed" if dashed else "solid"},
+                           "text": {"color": color}},
+            })
+    elif isinstance(overlay, ind.Channel):
+        w = ind.to_weekly(daily).loc[overlay.start : overlay.end]
+        x = np.array([0.0, len(w) - 1.0])
+        for off in (overlay.off_up, overlay.off_lo):
+            vals = np.exp(overlay.a + overlay.b * x + off)
+            out.append({"name": "segment",
+                        "points": [{"timestamp": _ms(w.index[0]), "value": float(vals[0])},
+                                   {"timestamp": _ms(w.index[-1]), "value": float(vals[1])}],
+                        "styles": {"line": {"color": "#2dd4bf", "size": 2}}})
+    return out
+
+
+def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str = "W", *,
+                  intraday: pd.DataFrame | None = None, live: bool = False, updated: str = "",
+                  drawings: list[dict] | None = None, note: str = "", context: str | None = None,
+                  subtitle: str = "", height: int = 480, key: str = "chart", status: dict | None = None,
+                  prefs: dict | None = None, dirty: bool = False, in_watchlist: bool = False):
+    """Mostra il grafico (height = altezza dell'area prezzi; i pannelli indicatori si aggiungono sotto).
+    Il timeframe si sceglie con i pulsanti nella barra del grafico (evento "tf").
+    Ritorna l'ultima azione del grafico: save_drawings, save_gallery, prefs, tf o watch (oppure None)."""
+    notice = ""
+    tf = timeframe if timeframe in TIMEFRAMES else "W"
+    cs = bars(daily, tf, intraday)
+    if not cs and tf in INTRADAY:                 # intraday non disponibile (Yahoo non risponde)
+        notice, tf = t("chart.no_intraday"), "D"
+        cs = bars(daily, tf)
+    if not cs:
+        return None
+    ovs = drawings if drawings is not None else auto_overlays(daily, overlay)
+    lang = get_lang()
+    last = cs[-1]
+    if subtitle:
+        sub = subtitle
+    elif live:
+        sub = t("chart.sub_live", tf=t(f"tf.{tf}"), ts=updated, c=f"{last[4]:.2f}")
+    else:
+        # settimanale e mensile: la data dell'ultima seduta, non quella dell'etichetta della barra
+        when = pd.Timestamp(last[0], unit="ms") if tf in INTRADAY else daily.index[-1]
+        sub = t("chart.sub", tf=t(f"tf.{tf}"), d=when.strftime("%Y-%m-%d %H:%M") if tf in INTRADAY else when.date(),
+                c=f"{last[4]:.2f}")
+    return _get_component()(
+        candles=cs, overlays=ovs, symbol=symbol, timeframe=tf, subtitle=sub, note=note, live=live,
+        context=context, height=height, log=True, status=status, prefs=prefs, lang=lang, dirty=dirty,
+        notice=notice, in_watchlist=in_watchlist,
+        # stesso titolo/timeframe/lingua: il grafico NON si ricrea, riceve solo le candele nuove
+        # (zoom e disegni restano dove sono); cambiando uno di questi si ricrea
+        render_key=f"{symbol}|{tf}|{context}|{lang}",
+        key=key, default=None,
+    )

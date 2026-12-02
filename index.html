@@ -1,0 +1,712 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<!-- Grafico con strumenti di disegno (KLineChart, Apache 2.0) come componente Streamlit bidirezionale -->
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #0b1120; font-family: Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; color: #e2e8f0; }
+  #frame { border: 1px solid #1f2a3d; border-radius: 8px; overflow: hidden; background: #0b1120; }
+  #top { display: flex; align-items: center; gap: 10px; height: 42px; padding: 0 10px; border-bottom: 1px solid #1f2a3d; background: #0f1729; }
+  #top b { display: none; }
+  #sub { color: #e2e8f0; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #spacer { flex: 1; }
+  #note { width: 220px; height: 28px; border: 1px solid #1f2a3d; border-radius: 5px; padding: 0 9px; font-size: 12px;
+          background: #131c2e; color: #e2e8f0; outline: none; font-family: inherit; }
+  #note:focus { border-color: #14b8a6; }
+  #note { cursor: pointer; width: 170px; }
+  #noteModal { position: absolute; inset: 0; z-index: 60; background: rgba(4,8,18,.72); display: none;
+               align-items: flex-start; justify-content: center; padding-top: 70px; }
+  #noteModal.show { display: flex; }
+  #noteModal .nbox { width: min(780px, 92%); background: #0f1729; border: 1px solid #1f2a3d; border-radius: 10px;
+               padding: 16px 18px 14px; box-shadow: 0 18px 48px rgba(0,0,0,.55); }
+  #noteModal .nh { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: #e2e8f0; font-weight: 700; margin-bottom: 10px; }
+  #noteModal .nh b { color: #2dd4bf; letter-spacing: .04em; margin-left: 6px; }
+  #noteText { width: 100%; height: 320px; resize: vertical; background: #131c2e; color: #f1f5f9; border: 1px solid #1f2a3d;
+              border-radius: 6px; padding: 12px 14px; font: 14px/1.55 Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; outline: none; }
+  #noteText:focus { border-color: #14b8a6; }
+  #noteText::placeholder { color: #cbd5e1; }
+  #noteModal .nrow { display: flex; align-items: center; gap: 8px; margin-top: 12px; }
+  #noteModal .nrow .hint { color: #e2e8f0; font-size: 12px; flex: 1; }
+  #note::placeholder { color: #cbd5e1; }
+  .btn { height: 28px; padding: 0 12px; border-radius: 5px; font-weight: 700; font-size: 12px; letter-spacing: .03em;
+         cursor: pointer; font-family: inherit; white-space: nowrap; }
+  .btn.primary { border: 1px solid #14b8a6; background: #14b8a6; color: #04201d; }
+  .btn.primary:hover { background: #2dd4bf; border-color: #2dd4bf; }
+  .btn.ghost { border: 1px solid #1f2a3d; background: #131c2e; color: #e2e8f0; }
+  .btn.ghost:hover { border-color: #334155; color: #e2e8f0; }
+  .btn.ghost.open { border-color: #14b8a6; color: #2dd4bf; }
+  .btn.primary.dirty::after { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #f59e0b;
+         margin-left: 7px; vertical-align: 1px; }
+  #frame { position: relative; }
+  body.full #frame { border: 0; border-radius: 0; }
+  #fsBtn { width: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+  #fsBtn svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.8; }
+  #ind { position: absolute; top: 46px; right: 10px; z-index: 20; width: 350px; background: #0f1729; border: 1px solid #1f2a3d;
+         border-radius: 8px; padding: 12px 14px; box-shadow: 0 12px 32px rgba(0,0,0,.45); display: none; font-size: 12px; }
+  #ind.show { display: block; }
+  #ind .h { font-size: 11px; letter-spacing: .12em; text-transform: uppercase; color: #e2e8f0; font-weight: 700; margin-bottom: 8px; }
+  #ind .row { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid #172033; }
+  #ind .row:first-of-type { border-top: 0; }
+  #ind label { display: flex; align-items: center; gap: 8px; flex: 1; color: #e2e8f0; cursor: pointer; }
+  #ind input[type=checkbox] { accent-color: #14b8a6; width: 15px; height: 15px; }
+  #ind input[type=number] { width: 52px; height: 24px; background: #131c2e; color: #e2e8f0; border: 1px solid #1f2a3d;
+         border-radius: 4px; padding: 0 6px; font-family: inherit; font-size: 12px; }
+  #ind .sw { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+  #ind .lbl { color: #cbd5e1; font-size: 11px; }
+  #tfs { display: flex; }
+  #tfs button { height: 28px; min-width: 34px; padding: 0 8px; border: 1px solid #1f2a3d; margin-left: -1px; background: #131c2e;
+         color: #e2e8f0; font: 700 11.5px/1 Inter, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; letter-spacing: .03em; cursor: pointer; }
+  #tfs button:first-child { border-radius: 5px 0 0 5px; margin-left: 0; }
+  #tfs button:last-child { border-radius: 0 5px 5px 0; }
+  #tfs button:hover { color: #e2e8f0; }
+  #tfs button.on { color: #2dd4bf; border-color: #14b8a6; background: rgba(20,184,166,.12); position: relative; z-index: 1; }
+  #tfs button.wait { color: #f59e0b; }
+  #live { display: none; align-items: center; gap: 6px; color: #22c55e; font-size: 10.5px; font-weight: 800; letter-spacing: .12em; white-space: nowrap; }
+  #live.on { display: inline-flex; }
+  #live::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #22c55e; animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; box-shadow: 0 0 0 0 rgba(34,197,94,.55); } 50% { opacity: .55; box-shadow: 0 0 0 4px rgba(34,197,94,0); } }
+  #msg { font-size: 12px; color: #22c55e; min-width: 70px; max-width: 320px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #wrap { display: flex; }
+  #tools { width: 44px; border-right: 1px solid #1f2a3d; display: flex; flex-direction: column; align-items: center; padding-top: 6px; gap: 2px; background: #0f1729; }
+  #tools button { width: 34px; height: 32px; border: 0; background: transparent; border-radius: 5px; cursor: pointer; color: #d5dde8; display: flex; align-items: center; justify-content: center; }
+  #tools button:hover { background: #1a2438; color: #e2e8f0; }
+  #tools button.on { background: rgba(20,184,166,.16); color: #2dd4bf; }
+  #tools .sep { width: 26px; height: 1px; background: #1f2a3d; margin: 4px 0; }
+  #tools svg { width: 20px; height: 20px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+  #chart { flex: 1; }
+</style>
+</head>
+<body>
+<div id="frame">
+<div id="top">
+  <b id="sym"></b><span id="live">LIVE</span><span id="sub"></span><span id="spacer"></span>
+  <div id="tfs"></div>
+  <button id="indBtn" class="btn ghost"></button>
+  <input id="note" readonly>
+  <button id="saveDraw" class="btn primary"></button>
+  <button id="saveGal" class="btn primary"></button>
+  <button id="watchBtn" class="btn primary"></button>
+  <span id="msg"></span>
+  <button id="fsBtn" class="btn ghost"></button>
+</div>
+<div id="noteModal"><div class="nbox">
+  <div class="nh"><span id="noteTitle"></span><b id="noteSym"></b></div>
+  <textarea id="noteText"></textarea>
+  <div class="nrow"><span class="hint" id="noteHint"></span>
+    <button id="noteCancel" class="btn ghost"></button><button id="noteSave" class="btn primary"></button></div>
+</div></div>
+<div id="ind"></div>
+<div id="wrap">
+  <div id="tools"></div>
+  <div id="chart"></div>
+</div>
+</div>
+
+<script src="klinecharts.min.js"></script>
+<script>
+// ------------------------------------------------------------------ Streamlit protocol (senza librerie)
+const ST = {
+  send(type, data) { window.parent.postMessage(Object.assign({ isStreamlitMessage: true, type }, data), "*"); },
+  ready() { this.send("streamlit:componentReady", { apiVersion: 1 }); },
+  height(h) { this.send("streamlit:setFrameHeight", { height: h }); },
+  value(v) { this.send("streamlit:setComponentValue", { value: v, dataType: "json" }); },
+};
+
+// ------------------------------------------------------------------ Testi (inglese / italiano; lingua da args.lang)
+const I18N = {
+  en: {
+    ind: "Indicators", indTitle: "Technical indicators", notePh: "Note / thesis",
+    noteTip: "Click to write a note or an investment thesis", noteTitle: "Note / thesis", noteCancel: "Cancel",
+    noteSave: "Save note", noteHint: "Saved with this ticker's drawings (also shown in the watchlist).",
+    noteHintGal: "Saved with this saved chart.", noteWrite: "Write your thesis: setup, catalysts, levels, risks, invalidation…",
+    watch: "Add to watchlist", unwatch: "Remove from watchlist", watchTitle: "Follow this ticker in the Watchlist tab",
+    unwatchTitle: "Remove this ticker from the watchlist",
+    fsOn: "Expand to the whole window (Esc to exit)", fsOff: "Back to normal size (Esc)",
+    saveDraw: "Save drawings", saveDrawTitle: "Save this ticker's drawings: they reappear in every chart of it",
+    saveChanges: "Save changes", saveChangesTitle: "Update this saved chart",
+    saveGal: "Save to gallery", saveGalTitle: "Add a snapshot to Saved charts",
+    saveNew: "Save as new", saveNewTitle: "Add a new snapshot to Saved charts",
+    notReady: "Chart not ready", saving: "Saving…", noReply: "No response from the dashboard",
+    error: "Error: ", saved: "Saved", saveErr: "Save failed", noteDefault: "Note",
+    periods: "periods", per: "per.", dev: "dev", par: "par.", volume: "Volume",
+    loading: "Loading…", liveTitle: "Market open: the chart updates every 30 seconds",
+    tf: { "5m": "5 minutes (last 60 days)", H: "Hourly (last 2 years)", D: "Daily", W: "Weekly", M: "Monthly" },
+    tools: { cursor: "Cursor", hline: "Horizontal line", hray: "Horizontal ray", segment: "Trendline", ray: "Ray",
+             channel: "Parallel channel", rect: "Rectangle", fib: "Fibonacci retracement", price: "Price line",
+             vline: "Vertical line", text: "Text (uses the first line of the note)", magnet: "Magnet: snap to OHLC prices",
+             lock: "Lock all drawings", eye: "Show/hide drawings", del: "Delete selected drawing (Del)",
+             clear: "Clear all drawings" },
+  },
+  it: {
+    ind: "Indicatori", indTitle: "Indicatori tecnici", notePh: "Nota / tesi",
+    noteTip: "Clicca per scrivere una nota o una tesi d'investimento", noteTitle: "Nota / tesi", noteCancel: "Annulla",
+    noteSave: "Salva nota", noteHint: "Salvata con i disegni del titolo (visibile anche in watchlist).",
+    noteHintGal: "Salvata con questo grafico salvato.", noteWrite: "Scrivi la tesi: setup, catalizzatori, livelli, rischi, invalidazione…",
+    watch: "Aggiungi alla watchlist", unwatch: "Togli dalla watchlist", watchTitle: "Segui questo titolo nella scheda Watchlist",
+    unwatchTitle: "Togli questo titolo dalla watchlist",
+    fsOn: "Espandi a tutta la finestra (Esc per uscire)", fsOff: "Torna alla dimensione normale (Esc)",
+    saveDraw: "Salva disegni", saveDrawTitle: "Salva i disegni di questo titolo: riappaiono in ogni suo grafico",
+    saveChanges: "Salva modifiche", saveChangesTitle: "Aggiorna questo grafico salvato",
+    saveGal: "Salva in galleria", saveGalTitle: "Aggiunge un'istantanea a Grafici salvati",
+    saveNew: "Salva come nuovo", saveNewTitle: "Aggiunge una nuova istantanea a Grafici salvati",
+    notReady: "Grafico non pronto", saving: "Salvataggio…", noReply: "Nessuna risposta dalla dashboard",
+    error: "Errore: ", saved: "Salvato", saveErr: "Errore nel salvataggio", noteDefault: "Nota",
+    periods: "periodi", per: "per.", dev: "dev", par: "par.", volume: "Volume",
+    loading: "Caricamento…", liveTitle: "Mercato aperto: il grafico si aggiorna ogni 30 secondi",
+    tf: { "5m": "5 minuti (ultimi 60 giorni)", H: "Orario (ultimi 2 anni)", D: "Giornaliero", W: "Settimanale", M: "Mensile" },
+    tools: { cursor: "Cursore", hline: "Linea orizzontale", hray: "Raggio orizzontale", segment: "Trendline", ray: "Raggio",
+             channel: "Canale parallelo", rect: "Rettangolo", fib: "Ritracciamento di Fibonacci", price: "Linea di prezzo",
+             vline: "Linea verticale", text: "Testo (usa la prima riga della nota)", magnet: "Magnete: aggancia ai prezzi OHLC",
+             lock: "Blocca tutti i disegni", eye: "Mostra/nascondi disegni", del: "Elimina disegno selezionato (Canc)",
+             clear: "Cancella tutti i disegni" },
+  },
+};
+let L = I18N.en;
+// legenda del grafico (apertura, massimo, ...) in italiano
+klinecharts.registerLocale("it-IT", { time: "Data: ", open: "Apertura: ", high: "Massimo: ", low: "Minimo: ",
+  close: "Chiusura: ", volume: "Volume: ", turnover: "Controvalore: ", change: "Variazione: " });
+
+// ------------------------------------------------------------------ Overlay personalizzati
+// Linea orizzontale con etichetta (resistenza / supporto / target): trascinabile
+klinecharts.registerOverlay({
+  name: "labeledHLine",
+  totalStep: 2,
+  needDefaultPointFigure: true,
+  needDefaultXAxisFigure: false,
+  needDefaultYAxisFigure: true,
+  createPointFigures: ({ coordinates, bounding, overlay }) => {
+    const y = coordinates[0].y;
+    const label = (overlay.extendData && overlay.extendData.label) || "";
+    const v = overlay.points[0].value;
+    return [
+      { type: "line", attrs: { coordinates: [{ x: 0, y }, { x: bounding.width, y }] } },
+      { type: "text", ignoreEvent: true,
+        attrs: { x: bounding.width - 8, y: y - 3, text: label + " " + (v != null ? v.toFixed(2) : ""), align: "right", baseline: "bottom" } },
+    ];
+  },
+});
+// Rettangolo (es. per evidenziare una base)
+klinecharts.registerOverlay({
+  name: "rectBox",
+  totalStep: 3,
+  needDefaultPointFigure: true,
+  needDefaultXAxisFigure: true,
+  needDefaultYAxisFigure: true,
+  createPointFigures: ({ coordinates }) => {
+    if (coordinates.length < 2) return [];
+    const [a, b] = coordinates;
+    return [{ type: "polygon", attrs: { coordinates: [a, { x: b.x, y: a.y }, b, { x: a.x, y: b.y }] },
+              styles: { style: "stroke_fill", color: "rgba(45,212,191,0.08)", borderColor: "#2dd4bf", borderSize: 1 } }];
+  },
+});
+
+// ------------------------------------------------------------------ Toolbar
+const ICONS = {
+  cursor: '<path d="M6 3l12 9-5 1 3 6-2 1-3-6-4 4z"/>',
+  hline: '<path d="M3 12h18"/><circle cx="12" cy="12" r="1.6"/>',
+  hray: '<path d="M6 12h15"/><circle cx="6" cy="12" r="1.6"/>',
+  segment: '<path d="M5 18L19 6"/><circle cx="5" cy="18" r="1.6"/><circle cx="19" cy="6" r="1.6"/>',
+  ray: '<path d="M5 18L21 4"/><circle cx="5" cy="18" r="1.6"/>',
+  channel: '<path d="M3 15L17 5M7 20L21 10"/>',
+  rect: '<rect x="4" y="7" width="16" height="10"/>',
+  fib: '<path d="M3 5h18M3 10h18M3 14h18M3 19h18"/>',
+  price: '<path d="M3 12h12"/><path d="M15 9h6v6h-6z"/>',
+  vline: '<path d="M12 3v18"/>',
+  text: '<path d="M5 6h14M12 6v13"/>',
+  magnet: '<path d="M6 4v8a6 6 0 0012 0V4h-4v8a2 2 0 01-4 0V4z"/>',
+  lock: '<rect x="5" y="11" width="14" height="9" rx="1"/><path d="M8 11V8a4 4 0 018 0v3"/>',
+  del: '<path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13"/>',
+  clear: '<path d="M4 4l16 16M20 4L4 20"/>',
+  eye: '<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+};
+const TOOLS = [   // [icona/chiave del testo, overlay di KLineChart o azione]
+  ["cursor", null],
+  ["sep"],
+  ["hline", "horizontalStraightLine"],
+  ["hray", "horizontalRayLine"],
+  ["segment", "segment"],
+  ["ray", "rayLine"],
+  ["channel", "parallelStraightLine"],
+  ["rect", "rectBox"],
+  ["fib", "fibonacciLine"],
+  ["price", "priceLine"],
+  ["vline", "verticalStraightLine"],
+  ["text", "simpleAnnotation"],
+  ["sep"],
+  ["magnet", "_magnet"],
+  ["lock", "_lock"],
+  ["eye", "_hide"],
+  ["del", "_del"],
+  ["clear", "_clear"],
+];
+
+let chart = null, ids = new Set(), selected = null, magnet = false, locked = false, hidden = false, renderedKey = null, args = null;
+const toolsEl = document.getElementById("tools");
+const btn = {};
+TOOLS.forEach(t => {
+  if (t[0] === "sep") { const d = document.createElement("div"); d.className = "sep"; toolsEl.appendChild(d); return; }
+  const b = document.createElement("button");
+  b.innerHTML = '<svg viewBox="0 0 24 24">' + ICONS[t[0]] + "</svg>";
+  b.onclick = () => onTool(t[1], t[0]);
+  toolsEl.appendChild(b); btn[t[0]] = b;
+});
+
+function applyLang(lang, gallery) {
+  L = I18N[lang] || I18N.en;
+  Object.keys(btn).forEach(k => { btn[k].title = L.tools[k] || ""; });
+  const ib = document.getElementById("indBtn"); ib.textContent = L.ind; ib.title = L.indTitle;
+  document.getElementById("note").placeholder = L.notePh;
+  const sd = document.getElementById("saveDraw"), sg = document.getElementById("saveGal");
+  sd.textContent = gallery ? L.saveChanges : L.saveDraw;  sd.title = gallery ? L.saveChangesTitle : L.saveDrawTitle;
+  sg.textContent = gallery ? L.saveNew : L.saveGal;       sg.title = gallery ? L.saveNewTitle : L.saveGalTitle;
+  document.getElementById("note").title = noteText || L.noteTip;
+  document.getElementById("noteTitle").textContent = L.noteTitle;
+  document.getElementById("noteCancel").textContent = L.noteCancel;
+  document.getElementById("noteSave").textContent = L.noteSave;
+  document.getElementById("noteText").placeholder = L.noteWrite;
+  document.getElementById("noteHint").textContent = gallery ? L.noteHintGal : L.noteHint;
+  setWatchLabel();
+  setFsButton();
+}
+// ------------------------------------------------------------------ Nota / tesi (finestra grande)
+let noteText = "";
+function setNote(txt) {
+  noteText = txt || "";
+  const el = document.getElementById("note");
+  el.value = noteText.split("\n")[0];
+  el.title = noteText || L.noteTip;
+}
+function closeNote() { document.getElementById("noteModal").classList.remove("show"); }
+function openNote() {
+  document.getElementById("noteSym").textContent = args ? args.symbol : "";
+  const ta = document.getElementById("noteText");
+  ta.value = noteText;
+  document.getElementById("noteModal").classList.add("show");
+  ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length);
+}
+document.getElementById("note").addEventListener("click", openNote);
+document.getElementById("noteCancel").onclick = closeNote;
+document.getElementById("noteModal").addEventListener("mousedown", e => { if (e.target.id === "noteModal") closeNote(); });
+// "Salva nota": la nota si salva insieme ai disegni del titolo (in galleria: del grafico salvato)
+document.getElementById("noteSave").onclick = () => {
+  setNote(document.getElementById("noteText").value);
+  closeNote();
+  send("save_drawings", !!(args && args.context));
+};
+document.getElementById("noteText").addEventListener("keydown", e => {
+  if (e.key === "Escape") closeNote();
+  if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) document.getElementById("noteSave").click();
+});
+// ------------------------------------------------------------------ Watchlist
+function setWatchLabel() {
+  const b = document.getElementById("watchBtn"), on = !!(args && args.in_watchlist);
+  b.textContent = on ? L.unwatch : L.watch; b.title = on ? L.unwatchTitle : L.watchTitle;
+}
+document.getElementById("watchBtn").onclick = () => {
+  if (!chart || !args) return;
+  const l = chart.getDataList();
+  pendingNonce = newNonce();
+  ST.value({ action: "watch", add: !args.in_watchlist, nonce: pendingNonce, symbol: args.symbol,
+             context: args.context || null, price: l.length ? l[l.length - 1].close : null });
+  showMsg(L.saving, "#e2e8f0");
+  clearTimeout(pendingTimer);
+  pendingTimer = setTimeout(() => { if (pendingNonce) showMsg(L.noReply, "#ef4444"); }, 9000);
+};
+applyLang("en", false);
+
+// ------------------------------------------------------------------ Timeframe (1H / 1D / 1W / 1M)
+const TF_KEYS = ["5m", "H", "D", "W", "M"], TF_LABEL = { "5m": "5m", H: "1H", D: "1D", W: "1W", M: "1M" };
+let curTf = "W";
+const intraday = () => curTf === "5m" || curTf === "H";
+function renderTfs() {
+  const box = document.getElementById("tfs");
+  box.innerHTML = "";
+  TF_KEYS.forEach(k => {
+    const b = document.createElement("button");
+    b.textContent = TF_LABEL[k]; b.title = L.tf[k];
+    if (k === curTf) b.classList.add("on");
+    b.onclick = () => {
+      if (k === curTf || !chart || !args) return;
+      b.classList.add("wait");
+      // i disegni non ancora salvati passano al nuovo timeframe
+      ST.value({ action: "tf", tf: k, nonce: newNonce(), drawings: serialize(), note: noteText,
+                 dirty: document.getElementById("saveDraw").classList.contains("dirty"), symbol: args.symbol,
+                 context: args.context || null });
+      showMsg(L.loading, "#e2e8f0");
+    };
+    box.appendChild(b);
+  });
+}
+function updateHeader(a) {
+  document.getElementById("sub").textContent = a.subtitle || "";
+  setWatchLabel();
+  const lv = document.getElementById("live");
+  lv.classList.toggle("on", !!a.live); lv.title = L.liveTitle;
+}
+const toBars = raw => (raw || []).map(x => ({ timestamp: x[0], open: x[1], high: x[2], low: x[3], close: x[4], volume: x[5] }));
+// Aggiornamento in tempo reale: aggiorna l'ultima candela e aggiunge le nuove, senza toccare zoom e disegni
+function updateBars(raw) {
+  if (!chart || !raw || !raw.length) return;
+  const list = chart.getDataList();
+  if (!list.length) { chart.applyNewData(toBars(raw)); return; }
+  const lastTs = list[list.length - 1].timestamp;
+  toBars(raw).forEach(b => { if (b.timestamp >= lastTs) chart.updateData(b); });
+}
+
+function setActive(k) { ["cursor","hline","hray","segment","ray","channel","rect","fib","price","vline","text"].forEach(x => btn[x].classList.toggle("on", x === k)); }
+
+function callbacks() {
+  return {
+    onDrawEnd: e => { ids.add(e.overlay.id); setActive("cursor"); setDirty(true); return false; },
+    onRemoved: e => { ids.delete(e.overlay.id); if (selected === e.overlay.id) selected = null; if (!building) setDirty(true); return false; },
+    onPressedMoveEnd: e => { setDirty(true); return false; },
+    onSelected: e => { selected = e.overlay.id; return false; },
+    onDeselected: e => { if (selected === e.overlay.id) selected = null; return false; },
+  };
+}
+
+function onTool(name, key) {
+  if (!chart) return;
+  if (name === "_magnet") { magnet = !magnet; btn.magnet.classList.toggle("on", magnet); return; }
+  if (name === "_lock") { locked = !locked; btn.lock.classList.toggle("on", locked); ids.forEach(id => chart.overrideOverlay({ id, lock: locked })); return; }
+  if (name === "_hide") { hidden = !hidden; btn.eye.classList.toggle("on", hidden); ids.forEach(id => chart.overrideOverlay({ id, visible: !hidden })); return; }
+  if (name === "_del") { if (selected) chart.removeOverlay({ id: selected }); return; }
+  if (name === "_clear") { ids.forEach(id => chart.removeOverlay({ id })); ids.clear(); setDirty(true); return; }
+  setActive(key);
+  if (!name) return;
+  const o = Object.assign({ name, mode: magnet ? "weak_magnet" : "normal", lock: locked, styles: { line: { color: "#2dd4bf", size: 1.5 } } }, callbacks());
+  if (name === "simpleAnnotation") o.extendData = (noteText.split("\n")[0] || "").slice(0, 80) || L.noteDefault;
+  const id = chart.createOverlay(o);
+  if (id) ids.add(id);   // registrato subito: in serialize() salvo solo i disegni completati
+}
+
+document.addEventListener("keydown", e => {
+  const typing = document.activeElement && ["INPUT", "TEXTAREA"].includes(document.activeElement.tagName);
+  if ((e.key === "Delete" || e.key === "Backspace") && selected && !typing) chart.removeOverlay({ id: selected });
+  if (e.key === "Escape") { setActive("cursor"); closeNote(); }
+});
+
+// ------------------------------------------------------------------ Serializzazione e salvataggio
+function serialize() {
+  const out = [];
+  ids.forEach(id => {
+    const o = chart.getOverlayById(id);
+    if (!o) return;
+    const need = Math.max(1, (o.totalStep || 2) - 1);
+    if (!o.points || o.points.length < need || o.points.some(p => p.value == null)) return;  // disegno incompleto
+    out.push({ name: o.name, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })),
+               extendData: o.extendData ?? null, styles: o.styles ?? null });
+  });
+  return out;
+}
+let pendingNonce = null, pendingTimer = null, building = false;
+function showMsg(text, color) { const m = document.getElementById("msg"); m.textContent = text; m.style.color = color || "#22c55e"; }
+function setDirty(v) { document.getElementById("saveDraw").classList.toggle("dirty", !!v); }
+function newNonce() { return Date.now() + "-" + Math.random().toString(36).slice(2); }
+function send(action, withPng) {
+  if (!chart || !args) { showMsg(L.notReady, "#ef4444"); return; }
+  try {
+    let png = "";
+    if (withPng) { try { png = chart.getConvertPictureUrl(true, "png", "#0b1120"); } catch (e) { console.warn("immagine non creata", e); } }
+    pendingNonce = newNonce();
+    ST.value({ action, nonce: pendingNonce, note: noteText, drawings: serialize(),
+               png, symbol: args.symbol, timeframe: args.timeframe, context: args.context || null });
+    showMsg(L.saving, "#e2e8f0");
+    clearTimeout(pendingTimer);
+    pendingTimer = setTimeout(() => { if (pendingNonce) showMsg(L.noReply, "#ef4444"); }, 9000);
+  } catch (e) {
+    showMsg(L.error + e.message, "#ef4444");
+  }
+}
+// "Salva disegni": i disegni del titolo (in galleria: aggiorna il grafico aperto)
+document.getElementById("saveDraw").onclick = () => send("save_drawings", !!(args && args.context));
+// "Salva in galleria": nuova istantanea in Grafici salvati
+document.getElementById("saveGal").onclick = () => send("save_gallery", true);
+function checkStatus(st) {
+  if (!st || !pendingNonce || st.nonce !== pendingNonce) return;
+  pendingNonce = null; clearTimeout(pendingTimer);
+  if (st.ok) {
+    showMsg(st.msg || L.saved);
+    if (st.action === "save_drawings") setDirty(false);
+    setTimeout(() => showMsg(""), 4000);
+  } else showMsg(st.error || L.saveErr, "#ef4444");
+}
+
+// ------------------------------------------------------------------ Indicatori
+const SMA_COLORS = ["#f59e0b", "#3b82f6", "#a855f7"];
+const EMA_COLOR = "#e879f9", RSI_COLOR = "#a78bfa";
+const PANE_H = { VOL: 70, RSI: 95, MACD: 95 };
+let prefs = null, prefsJson = "", prefsDirty = false, prefsTimer = null, managed = [], levelIds = [];
+
+// La libreria vuole lo stile COMPLETO dell'indicatore: parto da quello base e cambio solo le linee.
+function indStyles(lines) {
+  const base = JSON.parse(JSON.stringify(chart.getStyles().indicator));
+  const tmpl = base.lines && base.lines.length ? base.lines[0] : { style: "solid", smooth: false, size: 1, dashedValue: [2, 2] };
+  base.lines = lines.map(l => Object.assign({}, tmpl, l));
+  return base;
+}
+
+function num(v, d, lo, hi) { v = parseFloat(v); if (!isFinite(v)) return d; return Math.min(hi, Math.max(lo, v)); }
+
+function applyIndicators() {
+  if (!chart || !prefs) return;
+  levelIds.forEach(id => chart.removeOverlay({ id })); levelIds = [];
+  managed.slice().reverse().forEach(m => { try { chart.removeIndicator(m.paneId, m.name); } catch (e) {} });
+  managed = [];
+  const p = prefs;
+  const smaOn = p.sma.map((s, i) => ({ ...s, i })).filter(s => s.on);
+  if (smaOn.length) {
+    chart.createIndicator({ name: "MA", shortName: "SMA", calcParams: smaOn.map(s => s.period),
+      styles: indStyles(smaOn.map(s => ({ color: SMA_COLORS[s.i], size: 1.4 }))) }, true, { id: "candle_pane" });
+    managed.push({ paneId: "candle_pane", name: "MA" });
+  }
+  if (p.ema.on) {
+    chart.createIndicator({ name: "EMA", calcParams: [p.ema.period], styles: indStyles([{ color: EMA_COLOR, size: 1.4 }]) },
+      true, { id: "candle_pane" });
+    managed.push({ paneId: "candle_pane", name: "EMA" });
+  }
+  if (p.boll.on) {
+    chart.createIndicator({ name: "BOLL", shortName: "Bollinger", calcParams: [p.boll.period, p.boll.mult],
+      styles: indStyles([{ color: "#94a3b8", size: 1 }, { color: "#64748b", size: 1 }, { color: "#94a3b8", size: 1 }]) },
+      true, { id: "candle_pane" });
+    managed.push({ paneId: "candle_pane", name: "BOLL" });
+  }
+  let extra = 0;
+  if (p.vol.on) {
+    const id = chart.createIndicator({ name: "VOL", calcParams: [] }, false, { height: PANE_H.VOL });
+    managed.push({ paneId: id, name: "VOL" }); extra += PANE_H.VOL;
+  }
+  if (p.rsi.on) {
+    const id = chart.createIndicator({ name: "RSI", precision: 1, calcParams: [p.rsi.period], styles: indStyles([{ color: RSI_COLOR, size: 1.4 }]) },
+      false, { height: PANE_H.RSI });
+    managed.push({ paneId: id, name: "RSI" }); extra += PANE_H.RSI;
+    const t0 = args.candles.length ? args.candles[0][0] : 0;
+    [70, 30].forEach(v => {
+      const oid = chart.createOverlay({ name: "horizontalStraightLine", points: [{ timestamp: t0, value: v }], lock: true,
+        styles: { line: { color: "#facc15", style: "dashed", size: 1, dashedValue: [4, 3] }, point: { radius: 0, borderSize: 0, activeRadius: 0, activeBorderSize: 0 } } }, id);
+      if (oid) levelIds.push(oid);
+    });
+  }
+  if (p.macd.on) {
+    const id = chart.createIndicator({ name: "MACD", precision: 2, calcParams: [p.macd.fast, p.macd.slow, p.macd.signal],
+      styles: indStyles([{ color: "#2dd4bf", size: 1.2 }, { color: "#f59e0b", size: 1.2 }]) }, false, { height: PANE_H.MACD });
+    managed.push({ paneId: id, name: "MACD" }); extra += PANE_H.MACD;
+  }
+  setHeight(extra);
+}
+
+let lastExtra = 0;
+var full = false;   // var: letta anche prima di questa riga (applyLang all'avvio)
+function isFull() { return full; }
+function setHeight(extra) {
+  lastExtra = extra;
+  const el = document.getElementById("chart");
+  const base = (args && args.height) || 480;          // altezza dell'area prezzi
+  const tools = document.getElementById("tools");
+  if (isFull()) {                                     // schermo intero: tutto lo spazio sotto la barra
+    el.style.height = (window.innerHeight - 43) + "px";
+  } else {
+    el.style.height = (base + 28 + extra) + "px";     // + asse delle date + pannelli
+    ST.height(42 + base + 28 + extra + 6);
+  }
+  tools.style.minHeight = el.style.height;
+  if (chart) chart.resize();
+}
+// ------------------------------------------------------------------ A tutta finestra
+// Il grafico (un iframe nella pagina) si allarga a coprire tutta la finestra del browser.
+const FRAME_STYLE = { position: "fixed", top: "0", left: "0", width: "100vw", height: "100vh", "z-index": "2147483000",
+                      "max-width": "none", background: "#0b1120" };
+function setFull(on) {
+  const fe = window.frameElement;                       // stesso dominio dell'app: posso spostare l'iframe
+  if (!fe) return;
+  full = on;
+  document.body.classList.toggle("full", on);
+  Object.entries(FRAME_STYLE).forEach(([k, v]) => on ? fe.style.setProperty(k, v, "important") : fe.style.removeProperty(k));
+  // la barra laterale e la testata della pagina starebbero sopra il grafico: le nascondo finché è a tutta finestra
+  try {
+    const pd = window.parent.document;
+    let st = pd.getElementById("pb-full-window");
+    if (on && !st) {
+      st = pd.createElement("style"); st.id = "pb-full-window";
+      st.textContent = 'section[data-testid="stSidebar"], header[data-testid="stHeader"], [data-testid="stSidebarCollapsedControl"] { display: none !important; } body { overflow: hidden !important; }';
+      pd.head.appendChild(st);
+    } else if (!on && st) st.remove();
+  } catch (e) {}
+  setFsButton();
+  setHeight(lastExtra);
+  if (chart) { chart.resize(); chart.scrollToRealTime(); }
+}
+function setFsButton() {   // dichiarata come funzione: viene usata anche prima di questo punto (applyLang)
+  const b = document.getElementById("fsBtn");
+  const icon = full ? '<path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/>' : '<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>';
+  b.innerHTML = '<svg viewBox="0 0 24 24">' + icon + "</svg>";
+  b.title = full ? L.fsOff : L.fsOn;
+  b.style.display = window.frameElement ? "" : "none";
+}
+document.getElementById("fsBtn").onclick = () => setFull(!full);
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape" && full && !document.getElementById("noteModal").classList.contains("show")) setFull(false);
+});
+window.addEventListener("resize", () => { if (full) setHeight(lastExtra); });
+
+function renderPanel() {
+  const p = prefs, box = document.getElementById("ind");
+  const sw = c => `<span class="sw" style="background:${c}"></span>`;
+  const n = (key, val, w) => `<input type="number" data-k="${key}" value="${val}" min="1" max="400" ${w ? `style="width:${w}px"` : ""}>`;
+  const cb = (key, on) => `<input type="checkbox" data-k="${key}" ${on ? "checked" : ""}>`;
+  box.innerHTML = `<div class="h">${L.ind}</div>
+    <div class="row"><label>${cb("rsi.on", p.rsi.on)} RSI ${sw(RSI_COLOR)}</label><span class="lbl">${L.periods}</span>${n("rsi.period", p.rsi.period)}</div>
+    ${p.sma.map((s, i) => `<div class="row"><label>${cb(`sma.${i}.on`, s.on)} SMA ${i + 1} ${sw(SMA_COLORS[i])}</label><span class="lbl">${L.periods}</span>${n(`sma.${i}.period`, s.period)}</div>`).join("")}
+    <div class="row"><label>${cb("ema.on", p.ema.on)} EMA ${sw(EMA_COLOR)}</label><span class="lbl">${L.periods}</span>${n("ema.period", p.ema.period)}</div>
+    <div class="row"><label>${cb("boll.on", p.boll.on)} Bollinger</label><span class="lbl">${L.per}</span>${n("boll.period", p.boll.period, 44)}<span class="lbl">${L.dev}</span>${n("boll.mult", p.boll.mult, 40)}</div>
+    <div class="row"><label>${cb("macd.on", p.macd.on)} MACD</label><span class="lbl">${L.par}</span>${n("macd.fast", p.macd.fast, 44)}${n("macd.slow", p.macd.slow, 44)}${n("macd.signal", p.macd.signal, 40)}</div>
+    <div class="row"><label>${cb("vol.on", p.vol.on)} ${L.volume}</label></div>`;
+  box.querySelectorAll("input").forEach(inp => inp.addEventListener("change", onPrefInput));
+}
+
+function onPrefInput(e) {
+  const path = e.target.dataset.k.split(".");
+  let o = prefs;
+  for (let i = 0; i < path.length - 1; i++) o = o[path[i]];
+  const last = path[path.length - 1];
+  if (e.target.type === "checkbox") o[last] = e.target.checked;
+  else {
+    const lim = last === "mult" ? [0.5, 5] : [2, 400];
+    o[last] = num(e.target.value, o[last], lim[0], lim[1]);
+    if (last !== "mult") o[last] = Math.round(o[last]);
+    e.target.value = o[last];
+  }
+  prefsJson = JSON.stringify(prefs); prefsDirty = true;
+  applyIndicators();
+  clearTimeout(prefsTimer);   // salvo le preferenze dopo un attimo di pausa (valgono per tutti i grafici)
+  prefsTimer = setTimeout(() => ST.value({ action: "prefs", nonce: newNonce(), prefs }), 900);
+}
+
+document.getElementById("indBtn").onclick = () => {
+  const box = document.getElementById("ind"), open = !box.classList.contains("show");
+  if (open) renderPanel();
+  box.classList.toggle("show", open);
+  document.getElementById("indBtn").classList.toggle("open", open);
+};
+document.addEventListener("mousedown", e => {
+  const box = document.getElementById("ind");
+  if (box.classList.contains("show") && !box.contains(e.target) && e.target.id !== "indBtn") {
+    box.classList.remove("show"); document.getElementById("indBtn").classList.remove("open");
+  }
+});
+
+function syncPrefs(p) {
+  if (!p) return;
+  const j = JSON.stringify(p);
+  if (prefsDirty) { if (j === prefsJson) prefsDirty = false; return; }   // la mia modifica è arrivata alla dashboard
+  if (j !== prefsJson) { prefs = JSON.parse(j); prefsJson = j; applyIndicators();
+    if (document.getElementById("ind").classList.contains("show")) renderPanel(); }
+}
+
+// ------------------------------------------------------------------ Disegno del grafico
+function build(a) {
+  const el = document.getElementById("chart");
+  building = true;
+  if (chart) { klinecharts.dispose(el); ids.clear(); managed = []; levelIds = []; }
+  el.style.height = ((a.height || 480) + 28 + 165) + "px";
+  curTf = a.timeframe || "W";
+  chart = klinecharts.init(el, {
+    locale: a.lang === "it" ? "it-IT" : "en-US",
+    timezone: "UTC",
+    // le candele arrivano con l'ora locale della borsa scritta come UTC: la mostro così com'è
+    customApi: { formatDate: (fmt, ts, format, type) => {
+      const iso = new Date(ts).toISOString();
+      const Y = iso.slice(0, 4), M = iso.slice(5, 7), D = iso.slice(8, 10), h = iso.slice(11, 13), m = iso.slice(14, 16);
+      if (type === 2) return format.replace("YYYY", Y).replace("MM", M).replace("DD", D).replace("HH", h).replace("mm", m);
+      return intraday() ? `${Y}-${M}-${D} ${h}:${m}` : `${Y}-${M}-${D}`;   // legenda e mirino
+    } },
+    styles: {
+      grid: { horizontal: { color: "#152033" }, vertical: { color: "#152033" } },
+      candle: {
+        bar: { upColor: "#26a69a", downColor: "#ef5350", noChangeColor: "#64748b",
+               upBorderColor: "#26a69a", downBorderColor: "#ef5350", noChangeBorderColor: "#64748b",
+               upWickColor: "#26a69a", downWickColor: "#ef5350", noChangeWickColor: "#64748b" },
+        priceMark: { high: { show: false }, low: { show: false },
+                     last: { upColor: "#26a69a", downColor: "#ef5350", noChangeColor: "#64748b",
+                             line: { style: "dashed", size: 1 }, text: { color: "#ffffff" } } },
+        tooltip: { showRule: "follow_cross", text: { color: "#e2e8f0", size: 11 } },
+      },
+      indicator: {
+        bars: [{ upColor: "rgba(38,166,154,0.45)", downColor: "rgba(239,83,80,0.45)", noChangeColor: "rgba(100,116,139,0.45)" }],
+        tooltip: { showRule: "follow_cross", text: { color: "#e2e8f0", size: 11 } },
+        lastValueMark: { show: false },
+      },
+      xAxis: { axisLine: { color: "#1f2a3d" }, tickLine: { color: "#1f2a3d" }, tickText: { color: "#d5dde8", size: 11 } },
+      yAxis: { type: a.log ? "log" : "normal", axisLine: { color: "#1f2a3d" }, tickLine: { color: "#1f2a3d" },
+               tickText: { color: "#d5dde8", size: 11 } },
+      separator: { color: "#1f2a3d", activeBackgroundColor: "rgba(20,184,166,0.12)" },
+      crosshair: {
+        horizontal: { line: { color: "#475569", style: "dashed" }, text: { backgroundColor: "#1e293b", borderColor: "#334155", color: "#e2e8f0" } },
+        vertical: { line: { color: "#475569", style: "dashed" }, text: { backgroundColor: "#1e293b", borderColor: "#334155", color: "#e2e8f0" } },
+      },
+      overlay: {
+        line: { color: "#2dd4bf", size: 1.5 },
+        point: { color: "#2dd4bf", borderColor: "rgba(45,212,191,0.35)", activeColor: "#2dd4bf", activeBorderColor: "rgba(45,212,191,0.35)" },
+        polygon: { color: "rgba(45,212,191,0.08)", borderColor: "#2dd4bf" },
+        rect: { color: "rgba(45,212,191,0.08)", borderColor: "#2dd4bf" },
+        text: { color: "#2dd4bf", backgroundColor: "rgba(0,0,0,0)", borderSize: 0, size: 12, weight: 600 },
+        rectText: { color: "#0b1120", backgroundColor: "#2dd4bf", borderColor: "#2dd4bf" },
+      },
+    },
+  });
+  chart.applyNewData(toBars(a.candles));
+  if (!prefsDirty && a.prefs) { prefs = JSON.parse(JSON.stringify(a.prefs)); prefsJson = JSON.stringify(prefs); }
+  if (!prefs) prefs = { rsi: { on: true, period: 14 }, sma: [{ on: false, period: 20 }, { on: false, period: 50 }, { on: false, period: 200 }],
+                        ema: { on: false, period: 21 }, boll: { on: false, period: 20, mult: 2 },
+                        macd: { on: false, fast: 12, slow: 26, signal: 9 }, vol: { on: true } };
+  applyIndicators();
+  needFit = true; touched = false;
+  fitView();
+  (a.overlays || []).forEach(o => {
+    const id = chart.createOverlay(Object.assign({}, o, callbacks()));
+    if (id) ids.add(id);
+  });
+  document.getElementById("sym").textContent = a.symbol;
+  updateHeader(a);
+  setNote(a.note || "");
+  applyLang(a.lang, !!a.context);
+  renderTfs();
+  if (document.getElementById("ind").classList.contains("show")) renderPanel();
+  setDirty(!!a.dirty);
+  showMsg(a.notice || "", "#f59e0b");
+  building = false;
+}
+
+window.addEventListener("message", ev => {
+  const d = ev.data;
+  if (!d || d.type !== "streamlit:render") return;
+  args = d.args;
+  if (args.render_key !== renderedKey) { renderedKey = args.render_key; build(args); }
+  else { syncPrefs(args.prefs); updateBars(args.candles); updateHeader(args); }
+  checkStatus(args.status);
+});
+// Il grafico può essere creato dentro una scheda nascosta (larghezza 0): quando diventa
+// visibile lo ridimensiono e lo ricentro sulle ultime barre.
+let needFit = false, touched = false, lastFitW = 0;
+function fitView() {
+  const el = document.getElementById("chart");
+  if (!chart || !args || el.clientWidth < 50) return;
+  chart.resize();
+  const w = el.clientWidth;
+  // ricentro finché l'utente non ha ancora zoomato/spostato il grafico
+  if (!needFit && (touched || Math.abs(w - lastFitW) < 40)) return;
+  // all'apertura: tutto lo storico; su 5m e 1H solo le ultime ~300 barre (4 sedute / due mesi)
+  const shown = intraday() ? Math.min(args.candles.length, 300) : args.candles.length;
+  chart.setBarSpace(Math.max(1.5, Math.min(12, (w - 80) / Math.max(40, shown))));
+  chart.scrollToRealTime();
+  lastFitW = w; needFit = false;
+}
+new ResizeObserver(fitView).observe(document.getElementById("chart"));
+["wheel", "mousedown", "touchstart"].forEach(ev => document.getElementById("chart").addEventListener(ev, () => { touched = true; }, { passive: true }));
+window.addEventListener("resize", fitView);
+ST.ready();
+ST.height(560);
+</script>
+</body>
+</html>
