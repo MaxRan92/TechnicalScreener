@@ -2,8 +2,10 @@ name: Aggiorna prezzi
 
 on:
   schedule:
-    # lun-ven alle 22:30 UTC (23:30 in Italia d'inverno): dopo la chiusura del mercato USA
-    - cron: "30 22 * * 1-5"
+    # lun-ven 5 minuti dopo la chiusura USA (16:05 New York = 22:05 in Italia). Due orari per seguire
+    # l'ora legale americana: quello che cade prima della chiusura non fa nulla.
+    - cron: "5 20 * * 1-5"
+    - cron: "5 21 * * 1-5"
   workflow_dispatch: {}     # avvio manuale (anche dal pulsante "Aggiorna ora" della dashboard)
 
 permissions:
@@ -32,7 +34,7 @@ jobs:
           python-version: "3.12"
           cache: pip
 
-      - run: pip install pandas numpy yfinance requests pyyaml pyarrow
+      - run: pip install pandas numpy yfinance requests pyyaml pyarrow matplotlib
 
       - name: Recupera il database dall'esecuzione precedente
         uses: actions/cache/restore@v4
@@ -41,8 +43,17 @@ jobs:
           key: pricedb-${{ github.run_id }}
           restore-keys: pricedb-
 
-      - name: Aggiorna il database ed esporta i file
-        run: python update_prices.py --userdata userdata --export export
+      - name: Aggiorna il database, esporta i file e invia le email di alert
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          APP_URL: ${{ vars.APP_URL }}
+          ALERTS_TOKEN: ${{ github.token }}
+        run: >-
+          python update_prices.py --userdata userdata --export export
+          ${{ github.event_name == 'schedule' && '--alerts --after-close' || '' }}
 
       - name: Salva il database per la prossima esecuzione
         if: always()
@@ -52,6 +63,7 @@ jobs:
           key: pricedb-${{ github.run_id }}
 
       - name: Pubblica i file nella release "prices"
+        if: hashFiles('export/meta.json') != ''
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
