@@ -239,7 +239,7 @@ setups:
   sort_by: pole_gain
   sort_ascending: false
   enabled: false
-- name: Long lateral base ready to break out + RSI in Overbought
+- name: Long lateral base ready to break out + RSI > 60
   enabled: true
   filters:
     min_avg_volume: 500000.0
