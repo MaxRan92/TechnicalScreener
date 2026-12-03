@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import copy
 import html
+import time
 import json
 from pathlib import Path
 
@@ -608,6 +609,7 @@ with tab_scan:
                          type="primary" if IS_ADMIN else "secondary", disabled=not IS_ADMIN, help=tip):
                 try:
                     remote.dispatch_update(GH_REPO, GH_TOKEN)
+                    st.session_state["db_dispatched"] = time.time()
                     cloud_last_run.clear()
                     cloud_stamp.clear()
                     st.toast(t("run.started"))
@@ -638,6 +640,26 @@ with tab_scan:
                     if st.button(t("db.rebuild"), disabled=not sure, key="btn_rebuild"):
                         do_update = {"rebuild": True}
         st.html(ui.button_note("btn_db", db_note))   # ultimo aggiornamento, in piccolo dentro il pulsante
+
+    if CLOUD:
+        # Mentre GitHub scarica i prezzi: riquadro che pulsa, controllato ogni 15 s; a fine lavoro l'app si ricarica
+        def _db_running(info) -> bool:
+            just_sent = time.time() - st.session_state.get("db_dispatched", 0) < 90
+            return just_sent or bool(info and info["status"] in ("in_progress", "queued"))
+
+        if _db_running(cloud_last_run()):
+            @st.fragment(run_every=15)
+            def db_watch():
+                cloud_last_run.clear()
+                info = cloud_last_run()
+                if _db_running(info):
+                    st.session_state["db_was_running"] = True
+                    since = fmt_ts(info["started"]) if info and info["status"] != "completed" else ""
+                    st.html(ui.loading_box(t("db.remote_running"), t("db.remote_since", ts=since) if since else ""))
+                elif st.session_state.pop("db_was_running", False):
+                    cloud_stamp.clear()
+                    st.rerun(scope="app")
+            db_watch()
     lib_open = st.session_state.setdefault("lib_expanded", True)
     with c_set.container(gap=None):
         st.html(ui.ctl_label())

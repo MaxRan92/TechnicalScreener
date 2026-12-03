@@ -163,6 +163,24 @@ const I18N = {
   },
 };
 let L = I18N.en;
+// RSI di Wilder (lo standard di TradingView e degli scanner): medie esponenziali di rialzi e ribassi con
+// alfa = 1/periodo. Quello incluso in KLineChart usa somme semplici (RSI di Cutler) e dà valori diversi
+// dalla colonna "RSI" della tabella. Stesso calcolo della funzione _rsi in scanner/setups.py.
+klinecharts.registerIndicator({
+  name: "RSI", shortName: "RSI", calcParams: [14],
+  figures: [{ key: "rsi1", title: "RSI: ", type: "line" }],
+  regenerateFigures: function () { return [{ key: "rsi1", title: "RSI: ", type: "line" }]; },
+  calc: function (dataList, indicator) {
+    var n = indicator.calcParams[0], a = 1 / n, up = null, dn = null;
+    return dataList.map(function (k, i) {
+      if (i === 0) return {};
+      var d = k.close - dataList[i - 1].close, u = d > 0 ? d : 0, w = d < 0 ? -d : 0;
+      if (up === null) { up = u; dn = w; } else { up = up * (1 - a) + u * a; dn = dn * (1 - a) + w * a; }
+      if (i < n) return {};
+      return { rsi1: dn === 0 ? 100 : 100 - 100 / (1 + up / dn) };
+    });
+  }
+});
 // legenda del grafico (apertura, massimo, ...) in italiano
 klinecharts.registerLocale("it-IT", { time: "Data: ", open: "Apertura: ", high: "Massimo: ", low: "Minimo: ",
   close: "Chiusura: ", volume: "Volume: ", turnover: "Controvalore: ", change: "Variazione: " });

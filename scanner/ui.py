@@ -114,6 +114,43 @@ input::placeholder, textarea::placeholder {{ color: #cbd5e1 !important; opacity:
 [data-testid="stCaptionContainer"] {{ color: {MUTED}; }}
 /* card dei grafici salvati */
 [data-testid="stVerticalBlockBorderWrapper"] {{ background: {PANEL}; }}
+/* indicatore di caricamento in alto a destra: cerchio che gira al posto dell'omino che corre */
+[data-testid="stStatusWidgetRunningManIcon"] {{ display: none !important; }}
+[data-testid="stStatusWidgetRunningIcon"] {{ display: flex; align-items: center; justify-content: center;
+    width: 1.6rem; height: 1.6rem; }}
+[data-testid="stStatusWidgetRunningIcon"]::before {{ content: ""; width: 18px; height: 18px; border-radius: 50%;
+    border: 2.5px solid rgba(45, 212, 191, .25); border-top-color: #2dd4bf; animation: pb-spin .8s linear infinite; }}
+@keyframes pb-spin {{ to {{ transform: rotate(360deg); }} }}
+/* attese (caricamento prezzi, esecuzione setup, aggiornamento database): riquadro verde che pulsa */
+@keyframes pb-pulse {{
+  0%, 100% {{ transform: scale(1); box-shadow: 0 0 0 0 rgba(20, 184, 166, 0); }}
+  50% {{ transform: scale(1.04); box-shadow: 0 0 22px 3px rgba(20, 184, 166, .35); }}
+}}
+@keyframes pb-glow {{
+  0%, 100% {{ box-shadow: 0 0 0 0 rgba(20, 184, 166, 0); }}
+  50% {{ box-shadow: 0 0 22px 3px rgba(20, 184, 166, .35); }}
+}}
+[data-testid="stSpinner"] > div, .pb-loading {{
+  display: inline-flex !important; align-items: center; gap: 12px; padding: 11px 20px; margin: 6px 0 4px;
+  border: 1.5px solid #14b8a6; border-radius: 10px; background: rgba(20, 184, 166, .12);
+  animation: pb-pulse 1.6s ease-in-out infinite; transform-origin: left center; }}
+[data-testid="stSpinner"] > div > div, [data-testid="stSpinner"] [role="status"] {{ display: flex; align-items: center; }}
+[data-testid="stSpinner"] > div > span {{ display: flex; align-items: center; }}
+[data-testid="stSpinner"] p {{ line-height: 1.2; }}
+[data-testid="stSpinner"] [data-testid="stMarkdownContainer"] {{ margin-bottom: 0 !important; }}
+[data-testid="stSpinner"] p, .pb-loading span {{ color: {TEXT} !important; font-weight: 600; font-size: .95rem; margin: 0; }}
+[data-testid="stSpinnerIcon"], [data-testid="stExpanderIconSpinner"], .pb-loading i {{
+  border-color: rgba(45, 212, 191, .25) !important; border-top-color: #2dd4bf !important; }}
+.pb-loading i {{ display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid;
+  animation: pb-spin .8s linear infinite; flex: none; }}
+.pb-loading small {{ color: {TEXT}; opacity: .85; font-weight: 400; font-size: .8rem; margin-left: 4px; }}
+/* aggiornamento in corso (riquadro di stato): bordo verde che pulsa, titolo che si ingrandisce */
+[data-testid="stExpander"]:has(summary [data-testid="stExpanderIconSpinner"]) details {{
+  border: 1.5px solid #14b8a6 !important; background: rgba(20, 184, 166, .08); animation: pb-glow 1.6s ease-in-out infinite; }}
+[data-testid="stExpander"] summary:has([data-testid="stExpanderIconSpinner"]) > span {{
+  animation: pb-pulse-text 1.6s ease-in-out infinite; transform-origin: left center; }}
+[data-testid="stExpander"] summary:has([data-testid="stExpanderIconSpinner"]) p {{ font-weight: 600; font-size: .95rem; }}
+@keyframes pb-pulse-text {{ 0%, 100% {{ transform: scale(1); }} 50% {{ transform: scale(1.05); }} }}
 </style>
 """
 
@@ -405,3 +442,9 @@ def pretty(df: pd.DataFrame, highlight=None):
     if hl:
         styler = styler.apply(lambda r: [f"background-color: {NEW_BG}" if r.name in hl else ""] * len(r), axis=1)
     return view, styler
+
+
+def loading_box(text: str, sub: str = "") -> str:
+    """Riquadro verde che pulsa con un cerchio che gira (stesso stile delle attese di Streamlit)."""
+    extra = f"<small>{html.escape(sub)}</small>" if sub else ""
+    return f'<div class="pb-loading" role="status"><i></i><span>{html.escape(text)}{extra}</span></div>'
