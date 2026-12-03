@@ -14,16 +14,17 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from scanner import alerts, chart_widget, data, drawings, i18n, pricedb, remote, saved, ui, watchlist
+from scanner import alerts, chart_widget, data, drawings, i18n, library, pricedb, remote, saved, ui, watchlist
 from scanner import indicators as ind
 from scanner.i18n import fmt_date, fmt_ts, n_tickers, t
 from scanner.scan import (add_signal_dates, load_user_config, loosest_filters, public_columns, run_setup,
                           save_user_config)
 from scanner.storage import GitHubStore, LocalStore, user_folder
-from scanner.setups import CONDITION_LABELS, CONDITIONS, PARAM_SPECS
+from scanner.setups import CONDITION_LABELS, CONDITIONS, PARAM_SPECS, default_params
 
 ROOT = Path(__file__).resolve().parent
-st.set_page_config(page_title="PB Technical Screener", page_icon=str(ROOT / "assets" / "favicon.png"), layout="wide")
+st.set_page_config(page_title="PB Technical Screener", page_icon=str(ROOT / "assets" / "favicon.png"), layout="wide",
+                   initial_sidebar_state="collapsed")
 
 
 # --------------------------------------------------------------------------- #
@@ -370,6 +371,10 @@ def chg_1d(daily: pd.DataFrame | None) -> float | None:
 def param_widget(key: str, spec: dict, value, wkey: str):
     """Controllo generato dalla specifica del parametro (vedi scanner/setups.py)."""
     label = i18n.pick(spec.get("label", key))
+    if "options" in spec:
+        opts = list(spec["options"])
+        return st.selectbox(label, opts, index=opts.index(value) if value in opts else 0, key=wkey,
+                            format_func=lambda o: i18n.pick(spec["options"][o]))
     if spec.get("bool"):
         return st.checkbox(label, value=bool(value), key=wkey)
     if spec.get("pct"):
@@ -389,6 +394,8 @@ def money_input(label, value, key):
 
 
 cfg = load_user_config(STORE)
+if library.seed_templates(cfg):      # setup di esempio aggiunti una sola volta (poi l'utente li gestisce)
+    save_user_config(STORE, cfg)
 RESULTS_FILE = "results/latest.json"
 
 
@@ -447,17 +454,17 @@ if "scan" not in st.session_state:
             st.session_state["scan"] = {
                 "meta": {"run_at": saved_run.get("run_at", ""), "date": saved_run.get("date", "")},
                 "results": {k: pd.DataFrame(v) for k, v in saved_run.get("results", {}).items()},
+                "runs": saved_run.get("runs") or {k: saved_run.get("run_at", "") for k in saved_run.get("results", {})},
             }
     except Exception:
         pass
 
 
 
-def save_scan(meta: dict, results: dict) -> None:
+def save_scan(meta: dict, results: dict, runs: dict | None = None) -> None:
     try:
-        STORE.write_text(RESULTS_FILE, json.dumps({**meta, "results": {k: public_columns(v).to_dict("records")
-                                                                      for k, v in results.items()}}, default=str),
-                         "Ultimo scan")
+        STORE.write_text(RESULTS_FILE, json.dumps({**meta, "runs": runs or {}, "results": {
+            k: public_columns(v).to_dict("records") for k, v in results.items()}}, default=str), "Ultimo scan")
     except Exception as e:
         st.warning(t("run.not_saved", e=e))
 
@@ -474,7 +481,7 @@ if scan_state and PRICES:
                 _stp = next((s for s in cfg["setups"] if s["name"] == k), None)
                 if _stp:
                     scan_state["results"][k] = add_signal_dates(scan_state["results"][k], _stp, PRICES, UNIVERSE)
-        save_scan(scan_state["meta"], scan_state["results"])
+        save_scan(scan_state["meta"], scan_state["results"], scan_state.get("runs"))
 LATEST = str((scan_state or {}).get("meta", {}).get("date") or (prices_meta or {}).get("last_date") or "")[:10]
 
 
@@ -502,92 +509,27 @@ if st.session_state.get("_save_toast"):
 if st.session_state.get("_save_error"):
     st.error(st.session_state.pop("_save_error"))
 
+if CLOUD:   # account (prima era nel pannello laterale)
+    _a1, _a2 = st.container(key="acct_row").columns([9, 1.1], vertical_alignment="center")
+    _a1.html(f'<div class="acct">{html.escape(t("sb.signed_in_plain", email=EMAIL))}'
+             f'{html.escape(t("sb.admin")) if IS_ADMIN else ""}</div>')
+    _a2.button(t("login.logout"), on_click=st.logout, width="stretch", key="btn_logout")
+
 _tab_keys = ["scanner", "watchlist", "chart", "saved", "alerts"] + (["users"] if CLOUD and IS_ADMIN else [])
 _tabs = st.tabs([t(f"tab.{k}") for k in _tab_keys])
 tab_scan, tab_watch, tab_chart, tab_saved, tab_alerts = _tabs[:5]
 tab_users = _tabs[5] if len(_tabs) > 5 else None
 
 # --------------------------------------------------------------------------- #
-# Sidebar: modifica dei setup
+# Setup aperto nella libreria dello Scanner (usato anche da Search e Watchlist per base e canale)
 # --------------------------------------------------------------------------- #
-with st.sidebar:
-    if CLOUD:
-        st.caption(t("sb.signed_in", email=EMAIL) + (t("sb.admin") if IS_ADMIN else ""))
-        st.button(t("login.logout"), on_click=st.logout, width="stretch", key="btn_logout")
-    st.header(t("sb.setup"))
-    names = [s["name"] for s in cfg["setups"]]
-    if st.session_state.get("setup_idx", 0) >= len(names):
-        st.session_state["setup_idx"] = 0
-    idx = st.selectbox(t("sb.editing"), range(len(names)), format_func=lambda i: names[i], key="setup_idx")
-    setup = copy.deepcopy(cfg["setups"][idx])
-
-    setup["name"] = st.text_input(t("sb.name"), setup["name"], key=f"sname_{idx}")
-    setup["enabled"] = st.toggle(t("sb.preselected"), setup.get("enabled", True), key=f"enabled_{idx}")
-
-    st.subheader(t("sb.liquidity"))
-    f = setup.setdefault("filters", {})
-    f["min_market_cap"] = money_input(t("sb.mcap"), f.get("min_market_cap", 0), f"mcap_{idx}")
-    f["min_avg_volume"] = money_input(t("sb.vol"), f.get("min_avg_volume", 0), f"vol_{idx}")
-    f["min_avg_dollar_volume"] = money_input(t("sb.dvol"), f.get("min_avg_dollar_volume", 0), f"dvol_{idx}")
-    f["min_price"] = st.number_input(t("sb.price"), 0.0, 10000.0, float(f.get("min_price", 0)), 1.0, key=f"minp_{idx}")
-
-    st.subheader(t("sb.conditions"))
-    for ci, c in enumerate(setup.get("conditions", [])):
-        with st.expander(i18n.pick(CONDITION_LABELS.get(c["type"], c["type"])), expanded=True):
-            specs = PARAM_SPECS.get(c["type"], {})
-            for k, spec in specs.items():
-                default = c.get("params", {}).get(k, spec.get("min", 0))
-                c.setdefault("params", {})[k] = param_widget(k, spec, default, f"{idx}-{ci}-{c['type']}-{k}")
-            if st.button(t("sb.remove_cond"), key=f"rm{ci}"):
-                setup["conditions"].pop(ci)
-                cfg["setups"][idx] = setup
-                save_user_config(STORE, cfg)
-                st.rerun()
-
-    new_c = st.selectbox(t("sb.add_cond"), [None] + list(CONDITIONS), key="new_cond",
-                         format_func=lambda x: t("sb.select") if x is None else i18n.pick(CONDITION_LABELS.get(x, x)))
-    if new_c and st.button(t("sb.add_cond"), key="add_cond"):
-        defaults = {k: (False if s.get("bool") else s.get("min", 0)) for k, s in PARAM_SPECS[new_c].items()}
-        setup.setdefault("conditions", []).append({"type": new_c, "params": defaults})
-        cfg["setups"][idx] = setup
-        save_user_config(STORE, cfg)
-        st.rerun()
-
-    st.divider()
-    c1, c2 = st.columns(2)
-    if c1.button(t("sb.save"), type="primary", width="stretch", key="btn_save_setup"):
-        cfg["setups"][idx] = setup
-        save_user_config(STORE, cfg)
-        st.success(t("sb.saved"))
-    if c2.button(t("sb.duplicate"), width="stretch", key="btn_dup_setup"):
-        dup = copy.deepcopy(setup)
-        dup["name"] += t("sb.copy")
-        cfg["setups"].append(dup)
-        save_user_config(STORE, cfg)
-        st.rerun()
-    st.download_button(t("sb.download"), yaml.safe_dump({**cfg, "setups": [setup if i == idx else s for i, s in enumerate(cfg["setups"])]},
-                                                         sort_keys=False, allow_unicode=True), "setups.yaml",
-                       width="stretch", key="btn_dl_setups")
-
-# setup disponibili per lo scanner: quelli salvati, con le modifiche in corso per quello aperto a sinistra
-setups_now = [setup if i == idx else s for i, s in enumerate(cfg["setups"])]
-
-
-def _norm(x):
-    """Per confrontare setup senza farsi ingannare da arrotondamenti (0.6 vs 0.6000000000000001)."""
-    if isinstance(x, dict):
-        return {k: _norm(v) for k, v in x.items()}
-    if isinstance(x, list):
-        return [_norm(v) for v in x]
-    if isinstance(x, float):
-        return round(x, 8)
-    return x
-
-
-UNSAVED = _norm(setup) != _norm(cfg["setups"][idx])   # il setup aperto a sinistra ha modifiche non salvate
-if UNSAVED:
-    st.sidebar.warning(t("sb.unsaved"))
-setups_by_name = {s["name"]: s for s in setups_now}
+names = [s_["name"] for s_ in cfg["setups"]]
+if st.session_state.get("lib_open") not in names:
+    st.session_state["lib_open"] = names[0]
+OPEN = st.session_state["lib_open"]
+setup = next(s_ for s_ in cfg["setups"] if s_["name"] == OPEN)
+setups_now = cfg["setups"]
+setups_by_name = {s_["name"]: s_ for s_ in setups_now}
 
 
 def show_results(res: pd.DataFrame, prices: dict | None, key: str, res_setup: dict):
@@ -696,33 +638,229 @@ with tab_scan:
                     if st.button(t("db.rebuild"), disabled=not sure, key="btn_rebuild"):
                         do_update = {"rebuild": True}
         st.html(ui.button_note("btn_db", db_note))   # ultimo aggiornamento, in piccolo dentro il pulsante
+    lib_open = st.session_state.setdefault("lib_expanded", True)
     with c_set.container(gap=None):
-        st.html(ui.ctl_label(t("run.setups")))
-        default_sel = [s["name"] for s in setups_now if s.get("enabled", True)] or [setups_now[0]["name"]]
-        chosen = st.multiselect(t("run.setups"), list(setups_by_name), default=default_sel, key="run_setups",
-                                label_visibility="collapsed")
+        st.html(ui.ctl_label())
+        if st.button(t("lib.bar", n=len(setups_now), name=OPEN), width="stretch", key="btn_lib",
+                     icon=":material/expand_less:" if lib_open else ":material/expand_more:"):
+            st.session_state["lib_expanded"] = not lib_open
+            st.rerun()
     with c_run.container(gap=None):
         st.html(ui.ctl_label())
-        run = st.button(t("run.btn"), type="primary", width="stretch", disabled=not (prices_meta and chosen),
-                        key="btn_run", help=t("run.note"))
+        run_all = st.button(t("lib.run_all"), width="stretch", disabled=not prices_meta, key="btn_run_all",
+                            help=t("lib.run_all_help"))
 
     if do_update is not None:
         run_update(**do_update)
-    if run:
-        results = {}
+
+    def run_setups(to_run: list[dict]) -> None:
+        """Esegue i setup sui prezzi attuali e salva i risultati (gli altri setup tengono i loro)."""
+        prev = st.session_state.get("scan") or {"results": {}, "runs": {}}
+        results = {k: v for k, v in prev.get("results", {}).items() if k in setups_by_name}
+        runs = {k: v for k, v in (prev.get("runs") or {}).items() if k in setups_by_name}
+        now = pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds")
         with st.spinner(t("run.spinner")):
-            for name in chosen:
-                results[name] = run_setup(setups_by_name[name], PRICES, UNIVERSE)
-        meta = {"run_at": pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds"), "date": prices_meta["last_date"]}
-        st.session_state["scan"] = {"meta": meta, "results": results}
-        save_scan(meta, results)
+            for stp in to_run:
+                results[stp["name"]] = run_setup(stp, PRICES, UNIVERSE)
+                runs[stp["name"]] = now
+        meta = {"run_at": now, "date": prices_meta["last_date"]}
+        st.session_state["scan"] = {"meta": meta, "results": results, "runs": runs}
+        save_scan(meta, results, runs)
         st.rerun()
 
-    # ------------------------------------------------------------------ risultati
-    if scan_state:
-        for name, res in scan_state["results"].items():
-            st.html(ui.setup_title(name, t("hdr.scan_at", ts=fmt_ts(scan_state["meta"]["run_at"]))))
-            show_results(res, PRICES, f"scan_{name}", setups_by_name.get(name, setup))
+    if run_all:   # i setup con "Include in Run all" attivo e almeno una condizione
+        run_setups([s_ for s_ in setups_now if s_.get("enabled", True) and s_.get("conditions")])
+
+    def save_setups(new_open: str | None = None) -> None:
+        save_user_config(STORE, cfg)
+        if new_open:
+            st.session_state["lib_open"] = new_open
+        st.rerun()
+
+    def unique_name(base: str) -> str:
+        name, n = base, 2
+        while name in setups_by_name:
+            name, n = f"{base} {n}", n + 1
+        return name
+
+    def start_edit(name: str) -> None:
+        st.session_state["lib_edit"] = name
+        st.session_state["lib_draft"] = copy.deepcopy(setups_by_name.get(name) or {})
+        st.session_state["lib_ver"] = st.session_state.get("lib_ver", 0) + 1
+
+    def stop_edit() -> None:
+        for k in ("lib_edit", "lib_draft"):
+            st.session_state.pop(k, None)
+
+    # ------------------------------------------------------------------ libreria: tessere dei setup
+    res_all = (scan_state or {}).get("results", {})
+    runs_all = (scan_state or {}).get("runs", {}) or {}
+    if lib_open:
+        with st.container(key="lib_panel"):
+            cards = setups_now + [None]
+            for row0 in range(0, len(cards), 4):
+                cols = st.columns(4, gap="medium")
+                for col, stp in zip(cols, cards[row0:row0 + 4]):
+                    if stp is None:    # tessera "New setup"
+                        with col.container(border=True, key="tile_new"):
+                            st.html(f'<div class="lib-new"><div class="lib-name">{t("lib.new")}</div>'
+                                    f'<div class="lib-desc" style="min-height:0">{t("lib.new_sub")}</div></div>')
+                            n1, n2 = st.columns(2)
+                            if n1.button(t("lib.blank"), width="stretch", key="lib_blank"):
+                                name = unique_name(t("lib.new_name"))
+                                cfg["setups"].append({"name": name, "enabled": True,
+                                                      "filters": copy.deepcopy(setup.get("filters", {})),
+                                                      "conditions": []})
+                                start_edit(name)
+                                st.session_state["lib_draft"] = copy.deepcopy(cfg["setups"][-1])
+                                save_setups(name)
+                            if n2.button(t("sb.duplicate"), width="stretch", key="lib_dup_tile"):
+                                dup = copy.deepcopy(setup)
+                                dup["name"] = unique_name(setup["name"] + t("sb.copy"))
+                                cfg["setups"].append(dup)
+                                start_edit(dup["name"])
+                                save_setups(dup["name"])
+                            with st.popover(t("lib.from_template"), width="stretch"):
+                                for ti, tpl in enumerate(library.TEMPLATES):
+                                    if st.button(tpl["name"], key=f"lib_tpl_{ti}", width="stretch",
+                                                 help=tpl.get("description")):
+                                        new = copy.deepcopy(tpl)
+                                        new["name"] = unique_name(tpl["name"])
+                                        new["enabled"] = True
+                                        cfg["setups"].append(new)
+                                        save_setups(new["name"])
+                            st.download_button(t("sb.download"), yaml.safe_dump(cfg, sort_keys=False, allow_unicode=True),
+                                               "setups.yaml", width="stretch", key="btn_dl_setups")
+                        continue
+                    is_open = stp["name"] == OPEN
+                    res = res_all.get(stp["name"])
+                    if res is not None:
+                        k_new = int(new_today(res).sum())
+                        stats = t("lib.stats", ts=fmt_ts(runs_all.get(stp["name"], "")), n=len(res)) + \
+                            (f" · <b>{t('lib.new_n', n=k_new)}</b>" if k_new else "")
+                    else:
+                        stats = t("lib.not_run")
+                    with col.container(border=True, key="tile_open" if is_open else f"tile_{row0}_{stp['name'][:20]}"):
+                        st.html(library.tile_html(stp, stats))
+                        if st.button(t("lib.opened") if is_open else t("lib.open"), width="stretch",
+                                     type="primary" if is_open else "secondary", key=f"lib_open_{stp['name']}",
+                                     disabled=is_open):
+                            stop_edit()
+                            st.session_state["lib_open"] = stp["name"]
+                            st.rerun()
+
+            # ---------------------------------------------------------- scheda del setup aperto
+            editing = st.session_state.get("lib_edit") == OPEN
+            with st.container(border=True, key="setup_detail"):
+                h1, h2 = st.columns([1.6, 1.4], vertical_alignment="top")
+                h1.html(f'<div class="lib-title">{html.escape(OPEN)}</div>'
+                        f'<div class="lib-sub">{html.escape(library.description(setup))}</div>')
+                with h2:
+                    b1, b2, b3, b4 = st.columns([1.25, 1, 0.9, 1.45])
+                    if b1.button(t("lib.edit"), width="stretch", key="lib_edit_btn", disabled=editing):
+                        start_edit(OPEN)
+                        st.rerun()
+                    if b2.button(t("sb.duplicate"), width="stretch", key="lib_dup"):
+                        dup = copy.deepcopy(setup)
+                        dup["name"] = unique_name(OPEN + t("sb.copy"))
+                        cfg["setups"].append(dup)
+                        save_setups(dup["name"])
+                    with b3.popover(t("lib.delete"), width="stretch", disabled=len(setups_now) < 2):
+                        st.write(t("lib.delete_q", name=OPEN))
+                        if st.button(t("lib.delete_ok"), type="primary", key="lib_delete_ok"):
+                            cfg["setups"] = [s_ for s_ in cfg["setups"] if s_["name"] != OPEN]
+                            stop_edit()
+                            save_setups(cfg["setups"][0]["name"])
+                    if b4.button(t("lib.run"), type="primary", width="stretch", key="lib_run",
+                                 disabled=not prices_meta or not setup.get("conditions")):
+                        run_setups([setup])
+
+                if editing:
+                    draft = st.session_state["lib_draft"]
+                    k = f"ed{st.session_state.get('lib_ver', 0)}"
+                    ed = copy.deepcopy(draft)
+                    e1, e2 = st.columns([1.2, 1])
+                    ed["name"] = e1.text_input(t("sb.name"), draft.get("name", ""), key=f"{k}_name").strip()
+                    ed["enabled"] = e2.toggle(t("lib.in_run_all"), draft.get("enabled", True), key=f"{k}_en")
+                    ed["description"] = st.text_area(t("lib.description"), draft.get("description")
+                                                     or library.description(draft), key=f"{k}_desc", height=80)
+                    st.html(ui.section(t("sb.liquidity")))
+                    fx = ed.setdefault("filters", {})
+                    f1, f2, f3, f4 = st.columns(4)
+                    with f1:
+                        fx["min_market_cap"] = money_input(t("sb.mcap"), fx.get("min_market_cap", 0), f"{k}_mcap")
+                    with f2:
+                        fx["min_avg_volume"] = money_input(t("sb.vol"), fx.get("min_avg_volume", 0), f"{k}_vol")
+                    with f3:
+                        fx["min_avg_dollar_volume"] = money_input(t("sb.dvol"), fx.get("min_avg_dollar_volume", 0),
+                                                                  f"{k}_dvol")
+                    with f4:
+                        fx["min_price"] = st.number_input(t("sb.price"), 0.0, 10000.0, float(fx.get("min_price", 0)), 1.0,
+                                                          key=f"{k}_minp")
+                    remove_ci = None
+                    for ci, c in enumerate(ed.get("conditions", [])):
+                        st.html(ui.section(i18n.pick(library.CONDITION_LABELS.get(c["type"], c["type"]))))
+                        specs = PARAM_SPECS.get(c["type"], {})
+                        c["negate"] = st.toggle(t("lib.negate"), bool(c.get("negate")), key=f"{k}_{ci}_neg",
+                                                help=t("lib.negate_help"))
+                        if not c["negate"]:
+                            c.pop("negate", None)
+                        dflt = default_params(c["type"])
+                        pcols = st.columns(3)
+                        for j, (pk, spec) in enumerate(specs.items()):
+                            default = c.get("params", {}).get(pk, dflt.get(pk, spec.get("min", 0)))
+                            with pcols[j % 3]:
+                                c.setdefault("params", {})[pk] = param_widget(pk, spec, default, f"{k}_{ci}_{pk}")
+                        if st.button(t("sb.remove_cond"), key=f"{k}_rm_{ci}"):
+                            remove_ci = ci
+                    a1, a2, _ = st.columns([2, 1, 2], vertical_alignment="bottom")
+                    new_c = a1.selectbox(t("sb.add_cond"), [None] + library.condition_order(), key=f"{k}_newc",
+                                         format_func=lambda x: t("sb.select") if x is None
+                                         else i18n.pick(CONDITION_LABELS.get(x, x)))
+                    add = a2.button(t("sb.add_cond"), key=f"{k}_add", disabled=new_c is None, width="stretch")
+                    if remove_ci is not None or add:
+                        if remove_ci is not None:
+                            ed["conditions"].pop(remove_ci)
+                        if add:
+                            ed.setdefault("conditions", []).append({"type": new_c, "params": default_params(new_c)})
+                        st.session_state["lib_draft"] = ed
+                        st.session_state["lib_ver"] = st.session_state.get("lib_ver", 0) + 1
+                        st.rerun()
+                    st.divider()
+                    s1, s2, _ = st.columns([1, 1, 4])
+                    if s1.button(t("sb.save"), type="primary", width="stretch", key=f"{k}_save"):
+                        if not ed["name"]:
+                            st.warning(t("lib.need_name"))
+                        elif ed["name"] != OPEN and ed["name"] in setups_by_name:
+                            st.warning(t("lib.name_taken", name=ed["name"]))
+                        else:
+                            cfg["setups"] = [ed if s_["name"] == OPEN else s_ for s_ in cfg["setups"]]
+                            sc = st.session_state.get("scan")
+                            if sc and ed["name"] != OPEN:      # rinomina: i risultati seguono il setup
+                                for key_ in ("results", "runs"):
+                                    if OPEN in (sc.get(key_) or {}):
+                                        sc[key_][ed["name"]] = sc[key_].pop(OPEN)
+                                save_scan(sc["meta"], sc["results"], sc.get("runs"))
+                            stop_edit()
+                            st.toast(t("sb.saved"))
+                            save_setups(ed["name"])
+                    if s2.button(t("lib.cancel"), width="stretch", key=f"{k}_cancel"):
+                        stop_edit()
+                        st.rerun()
+                else:
+                    g1, g2 = st.columns([1.2, 1], gap="large")
+                    g1.html(f'<div class="lib-thumb" style="padding:14px">{library.illustration(setup)}</div>'
+                            f'<div class="lib-note">{t("lib.illustration")}</div>')
+                    g2.html(library.specs_html(setup))
+
+    # ------------------------------------------------------------------ risultati del setup aperto
+    res = res_all.get(OPEN)
+    if res is not None:
+        st.html(ui.setup_title(OPEN, t("hdr.scan_at", ts=fmt_ts(runs_all.get(OPEN) or (scan_state or {}).get("meta", {}).get("run_at", "")))))
+        show_results(res, PRICES, f"scan_{OPEN}", setup)
+    elif prices_meta:
+        st.html(ui.setup_title(OPEN, t("lib.not_run")))
+        st.info(t("lib.press_run"))
 
 # --------------------------------------------------------------------------- #
 # Scheda Grafico: ricerca per nome o ticker
@@ -908,8 +1046,6 @@ with tab_alerts:
         do_save = b1.button(t("al.save"), type="primary", width="stretch", key="al_save")
         do_prev = b2.button(t("al.preview"), width="stretch", key="al_prev")
         smtp = smtp_settings()
-        if UNSAVED and al_setup == cfg["setups"][idx]["name"]:
-            st.warning(t("al.unsaved"))
         do_test = b3.button(t("al.test"), width="stretch", key="al_test", disabled=smtp is None,
                             help=None if smtp else t("al.no_smtp"))
     with right:

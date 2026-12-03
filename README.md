@@ -140,3 +140,35 @@ GUIDA-ONLINE.md         come pubblicare l'app
 ```
 
 > Strumento di screening tecnico, non costituisce raccomandazione d'investimento.
+
+
+## Setup library (Scanner)
+
+The left panel is gone: setups live in the **Setup library** bar in the Scanner tab.
+
+- Click the bar to open/close the tiles: each setup has a stylized pattern drawing, a description, tags and the last-run stats.
+- **Open** shows the setup sheet below: illustration and all parameters.
+- **Edit parameters** → change name, description, filters and conditions → **Save** (Cancel discards).
+- **Run on current data** runs only the open setup; **Run all** runs every setup with "Include in Run all" on.
+- **New setup** tile: blank or duplicate of the open one; **Download setups.yaml** for a backup.
+- The results shown below are those of the open setup. Email alerts always use the saved setups.
+
+### Building blocks for setups
+
+Besides lateral base, weekly channel, 52-week high, moving average and volume surge, a setup can combine:
+
+| Block | What it checks |
+|---|---|
+| Price vs moving average | above / below / near (pullback) a SMA or EMA, daily or weekly, with optional minimum slope |
+| Moving average cross | fast above/below slow, or crossed in the last N bars |
+| Performance over a period | return over N bars between a min and a max |
+| Relative strength rating | 1–99 rank against all stocks in the database (3/6/9/12-month returns, double weight on the last 3) |
+| RSI range | RSI between two values, daily or weekly |
+| Volatility contraction | short ATR / long ATR, and/or a tight range over the last N days |
+| New high / low | new N-bar high or low made in the last few bars |
+| Gap | up/down gap in the last N days, with volume, still open |
+| Flag after a strong advance | pole of at least X% followed by a short, shallow flag near the peak |
+
+Every condition has a **NOT** switch to exclude the stocks that meet it.
+Four ready-made examples are added once to each library (and are always available from **New setup → From a template**):
+pullback to the 50-day, volatility contraction (VCP), relative strength leaders, bull flag. They start with “Include in Run all” off.

@@ -7,6 +7,7 @@ import pandas as pd
 import yaml
 
 from . import indicators as ind
+from . import setups as _setups
 from .setups import CONDITIONS
 
 CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "setups.yaml"
@@ -71,7 +72,7 @@ def evaluate(symbol: str, daily: pd.DataFrame, setup: dict, meta: dict | None = 
     if f.get("min_market_cap") and mcap is not None and pd.notna(mcap) and mcap < f["min_market_cap"]:
         return None
 
-    weekly = ind.to_weekly(daily)
+    weekly = ind.to_weekly(daily) if needs_weekly(setup) else None
     row = {
         "symbol": symbol,
         "name": (meta or {}).get("name", ""),
@@ -82,13 +83,55 @@ def evaluate(symbol: str, daily: pd.DataFrame, setup: dict, meta: dict | None = 
         "avg_dollar_volume": dvol,
         "market_cap": mcap,
     }
+    _setups.CURRENT["symbol"] = symbol
     for c in setup.get("conditions", []):
         fn = CONDITIONS[c["type"]]
         ok, metrics = fn(daily, weekly, c.get("params", {}))
+        if c.get("negate"):          # condizione negata: il titolo NON deve rispettarla
+            if ok:
+                return None
+            continue
         if not ok:
             return None
         row.update(metrics)
     return row
+
+
+WEEKLY_TYPES = {"lateral_base", "weekly_channel"}
+
+
+def needs_weekly(setup: dict) -> bool:
+    """Il settimanale (costoso da ricalcolare a ogni passo della data del segnale) solo se serve."""
+    return any(c["type"] in WEEKLY_TYPES or c.get("params", {}).get("timeframe") == "W"
+               for c in setup.get("conditions", []))
+
+
+def needs_rs(setup: dict) -> bool:
+    return any(c["type"] == "relative_strength" for c in setup.get("conditions", []))
+
+
+_RS_CACHE: dict = {}
+
+
+def prepare_rs(prices: dict[str, pd.DataFrame], last: int = 300) -> pd.DataFrame:
+    """Rating di forza relativa (1–99) di ogni titolo per ciascuna delle ultime sedute, rispetto
+    a tutti i titoli in `prices` (così funziona anche la ricerca della data del segnale)."""
+    key = (id(prices), len(prices), max((str(d.index[-1]) for d in prices.values() if len(d)), default=""))
+    if key in _RS_CACHE:
+        return _RS_CACHE[key]
+    cols = {}
+    for sym, df in prices.items():
+        if df is not None and len(df) > 260:
+            cols[sym] = _setups.rs_scores(df, last)
+    if not cols:
+        ranks = pd.DataFrame()
+    else:
+        sc = pd.DataFrame(cols).sort_index().tail(last + 20)
+        ranks = (sc.rank(axis=1, pct=True) * 98 + 1).round()
+        ranks[sc.isna()] = float("nan")
+    _RS_CACHE.clear()
+    _RS_CACHE[key] = ranks
+    return ranks
 
 
 SIGNAL_LOOKBACK = 250   # sedute (circa un anno) entro cui cercare l'ingresso nello screener
@@ -117,6 +160,8 @@ def add_signal_dates(res: pd.DataFrame, setup: dict, prices: dict[str, pd.DataFr
     """Aggiunge la colonna signal_date (AAAA-MM-GG) e ordina: prima i segnali più recenti."""
     if res.empty:
         return res
+    if needs_rs(setup):
+        _setups.RS_RANKS = prepare_rs(prices)
     meta_by_sym = universe.set_index("symbol").to_dict("index") if universe is not None and len(universe) else {}
     res = res.copy()
     res["signal_date"] = [
@@ -146,6 +191,8 @@ def run_setup(setup: dict, prices: dict[str, pd.DataFrame], universe: pd.DataFra
     meta_by_sym = {}
     if universe is not None and len(universe):
         meta_by_sym = universe.set_index("symbol").to_dict("index")
+    if needs_rs(setup):
+        _setups.RS_RANKS = prepare_rs(prices)
     rows = []
     for sym, df in prices.items():
         try:

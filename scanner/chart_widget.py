@@ -46,7 +46,9 @@ def with_intraday(daily: pd.DataFrame | None, intraday: pd.DataFrame | None, liv
         return days
     daily = daily[["Open", "High", "Low", "Close", "Volume"]]
     last = daily.index[-1].normalize()
-    if live and len(days) and days.index[-1] == last:      # seduta in corso già salvata (parziale)
+    if len(days) and days.index[-1] == last:
+        # la seduta più recente del database può essere stata salvata a mercato aperto (aggiornamento
+        # lanciato di giorno): quella ricavata dalle barre intraday è più aggiornata
         return pd.concat([daily.iloc[:-1], days.iloc[[-1]]])
     newer = days[days.index > last]
     return pd.concat([daily, newer]) if len(newer) else daily

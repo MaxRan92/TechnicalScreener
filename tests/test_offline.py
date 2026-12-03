@@ -158,3 +158,36 @@ def main():
 
 if __name__ == "__main__":
     main()
+
+
+def test_generic_blocks():
+    """Mattoni generici: trend al rialzo, bandierina, forza relativa e negazione."""
+    import numpy as np
+    import pandas as pd
+    from scanner import indicators as ind, scan, setups as S
+    idx = pd.bdate_range("2022-01-03", periods=900)
+    rng = np.random.default_rng(1)
+
+    def mk(c):
+        c = np.asarray(c, float)
+        o = np.r_[c[0], c[:-1]]
+        return pd.DataFrame({"Open": o, "High": np.maximum(o, c) * 1.01, "Low": np.minimum(o, c) * 0.99,
+                             "Close": c, "Volume": 1e6}, index=idx[:len(c)])
+
+    up = mk(50 * np.exp(np.cumsum(rng.normal(0.0012, 0.012, 900))))
+    w = ind.to_weekly(up)
+    assert S.CONDITIONS["ma_cross"](up, w, {"fast": 50, "slow": 200, "mode": "above"})[0]
+    assert S.CONDITIONS["moving_average"](up, w, {"timeframe": "W", "length": 30, "position": "above"})[0]
+    flag = mk(np.r_[np.full(860, 40.0), np.linspace(40, 64, 22)[1:], np.linspace(64, 60.5, 10)[1:]][:900])
+    ok, m = S.CONDITIONS["flag"](flag, None, {**S.default_params("flag"), "max_below_high": 0.08})
+    assert ok and m["pole_gain"] > 0.5
+    prices = {f"S{i}": mk(50 * np.exp(np.cumsum(rng.normal(0.0004 * (i % 5 - 2), 0.015, 900)))) for i in range(60)}
+    prices["UP"] = up
+    res = scan.run_setup({"name": "rs", "filters": {}, "conditions": [
+        {"type": "relative_strength", "params": {"min_rating": 95, "max_rating": 99}}]}, prices)
+    best = max(prices, key=lambda k: S.rs_scores(prices[k]).iloc[-1])
+    assert best in set(res.symbol) and res.rs_rating.min() >= 95 and res.rs_rating.max() == 99
+    neg = scan.run_setup({"name": "n", "filters": {}, "conditions": [
+        {"type": "ma_cross", "negate": True, "params": {"fast": 50, "slow": 200, "mode": "above"}}]}, prices,
+        signal_dates=False)
+    assert "UP" not in set(neg.symbol)

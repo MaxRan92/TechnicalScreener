@@ -140,6 +140,20 @@ _COLS = [("symbol", "Ticker", None), ("name", "Name", None), ("close", "Close", 
          ("upside_to_target", "Upside", "{:+.0%}"), ("market_cap", "Market cap", "big")]
 
 
+_SKIP = {"symbol", "name", "close", "market_cap", "signal_date", "date", "sector", "avg_volume",
+         "avg_dollar_volume", "base_since", "support", "sup_touches", "res_touches", "swings", "touches_up",
+         "touches_lo", "vol_dryup", "prior_advance", "channel_upper", "channel_lower", "high_52w"}
+
+
+def email_columns(new: pd.DataFrame) -> list[tuple]:
+    """Ticker, nome e chiusura, poi le metriche del setup (al massimo 6), poi market cap."""
+    if "base_weeks" in new.columns:
+        return _COLS
+    from .ui import _ordered_cols, colspec   # solo pandas e testi: niente Streamlit
+    metric = [c for c in _ordered_cols(new) if c not in _SKIP][:6]
+    return (_COLS[:3] + [(c, colspec(c)[0], colspec(c)[2]) for c in metric] + [_COLS[-1]])
+
+
 def _big(x) -> str:
     try:
         x = float(x)
@@ -173,12 +187,13 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
     subject = (f"PB Screener · {n} new signal{'s' if n != 1 else ''} · {setup_name} · {day_txt}" if n
                else f"PB Screener · no new signals · {setup_name} · {day_txt}")
     T, B, P = "#e2e8f0", "#1f2a3d", "#131c2e"
+    cols = email_columns(new)
     head = "".join(f'<th style="text-align:left;padding:8px 10px;border-bottom:1px solid {B};color:{T};'
-                   f'font-size:12px;font-weight:600">{h}</th>' for _, h, _ in _COLS)
+                   f'font-size:12px;font-weight:600">{h}</th>' for _, h, _ in cols)
     rows, images, charts = [], {}, []
     for i, r in new.iterrows():
         cells = []
-        for c, _, f in _COLS:
+        for c, _, f in cols:
             v = r.get(c) if c in new.columns else None
             color = T
             if c == "dist_to_res" and v is not None and pd.notna(v):
