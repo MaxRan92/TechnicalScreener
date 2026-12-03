@@ -54,7 +54,8 @@ def loosest_filters(setups: list[dict]) -> dict:
     return out
 
 
-def evaluate(symbol: str, daily: pd.DataFrame, setup: dict, meta: dict | None = None) -> dict | None:
+def evaluate(symbol: str, daily: pd.DataFrame, setup: dict, meta: dict | None = None,
+             weekly: pd.DataFrame | None = None) -> dict | None:
     """Ritorna un dict di metriche se il titolo passa il setup, altrimenti None."""
     f = setup.get("filters", {})
     if daily is None or len(daily) < f.get("min_history_days", 300):
@@ -72,7 +73,8 @@ def evaluate(symbol: str, daily: pd.DataFrame, setup: dict, meta: dict | None = 
     if f.get("min_market_cap") and mcap is not None and pd.notna(mcap) and mcap < f["min_market_cap"]:
         return None
 
-    weekly = ind.to_weekly(daily) if needs_weekly(setup) else None
+    if weekly is None and needs_weekly(setup):   # il Training passa il settimanale già pronto
+        weekly = ind.to_weekly(daily)
     row = {
         "symbol": symbol,
         "name": (meta or {}).get("name", ""),

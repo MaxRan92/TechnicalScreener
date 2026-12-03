@@ -52,6 +52,18 @@ def user_files(userdata: Path | None) -> tuple[list[dict], list[str]]:
     return setups, sorted(set(symbols))
 
 
+def select_tickers(userdata: Path | None, cfg: dict | None = None) -> tuple[list[str], pd.DataFrame]:
+    """Titoli da seguire: azioni USA che passano i filtri più larghi tra i setup di tutti gli utenti,
+    più quelli in watchlist, grafici salvati e disegni. Usato anche da build_history.py."""
+    cfg = cfg or load_config()
+    u_setups, u_symbols = user_files(userdata)
+    filters = loosest_filters(cfg["setups"] + u_setups)
+    univ = data.prefilter_universe(data.load_universe(cfg.get("universe", {})), filters)
+    tickers = list(dict.fromkeys(univ["symbol"].tolist() + u_symbols))
+    print(f"Filtri usati: {filters} · titoli da seguire: {len(tickers)}")
+    return tickers, univ
+
+
 def us_market_closed_today() -> bool:
     """Giorno feriale e dopo le 16:00 di New York (chiusura del mercato USA)."""
     now = pd.Timestamp.now(tz="America/New_York")
@@ -139,11 +151,7 @@ def main():
         return
 
     cfg = load_config()
-    u_setups, u_symbols = user_files(args.userdata)
-    filters = loosest_filters(cfg["setups"] + u_setups)
-    univ = data.prefilter_universe(data.load_universe(cfg.get("universe", {})), filters)
-    tickers = univ["symbol"].tolist() + u_symbols
-    print(f"Filtri usati: {filters} · titoli da seguire: {len(tickers)}")
+    tickers, univ = select_tickers(args.userdata, cfg)
     summary = pricedb.update(tickers, univ, new_limit=args.limit,
                              progress=lambda d, t, f: print(f"  {f}: {d}/{t}") if d % 600 == 0 or d == t else None)
     print("Riepilogo:", summary)

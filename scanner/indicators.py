@@ -286,6 +286,63 @@ class reuse_base_choice:
         _BASE_MEMO = None
 
 
+def _window_quantiles(a: dict, e: int, lengths: list[int], q: float) -> dict[int, tuple[float, float]]:
+    """Quantili (alto dei massimi, basso dei minimi) delle finestre che finiscono in `e`, per ogni lunghezza:
+    un solo passaggio che aggiunge una settimana alla volta a liste ordinate (come np.quantile "linear")."""
+    import bisect
+    lh, ll = a["lh"], a["ll"]
+    want, out = set(lengths), {}
+    hs, ls = [], []
+    for m in range(1, max(lengths) + 1):
+        bisect.insort(hs, float(lh[e - m]))
+        bisect.insort(ls, float(ll[e - m]))
+        if m in want:
+            def qv(v, qq):
+                x = qq * (m - 1)
+                i = int(x)
+                f = x - i
+                return v[i] if i + 1 >= m else v[i] + (v[i + 1] - v[i]) * f
+            out[m] = (qv(hs, q), qv(ls, 1 - q))
+    return out
+
+
+def _quick_valid(a: dict, weeks: int, p: dict, tb: tuple[float, float] | None = None) -> bool:
+    """Gli stessi requisiti di base_is_valid(fit_base(...)), calcolati in ordine di costo con uscita anticipata."""
+    n_all = len(a["c"])
+    excl = int(p.get("exclude_recent_weeks", 1))
+    if n_all < weeks + excl:
+        return False
+    s, e = n_all - excl - weeks, n_all - excl
+    if "lh" not in a:
+        a["lh"], a["ll"] = np.log(a["h"]), np.log(a["l"])
+        a["ty"] = np.log((a["h"] + a["l"] + a["c"]) / 3.0)
+    lh, ll = a["lh"][s:e], a["ll"][s:e]
+    q = p.get("quantile", 0.95)
+    top, bot = tb if tb is not None else (float(np.quantile(lh, q)), float(np.quantile(ll, 1 - q)))
+    height = top - bot
+    if height <= 0:
+        return False
+    depth = float(np.exp(height) - 1)
+    if not (p.get("min_depth_pct", 0.10) <= depth <= p.get("max_depth_pct", 0.50)):
+        return False
+    tol = np.log(1 + p.get("tolerance_pct", 0.03))
+    if int(np.sum(lh > top + tol) + np.sum(ll < bot - tol)) > p.get("max_violations", 3):
+        return False
+    y = a["ty"][s:e]
+    x = np.arange(len(y), dtype=float)
+    xm = x - x.mean()
+    slope = float(np.exp((xm @ (y - y.mean())) / (xm @ xm) * 52) - 1)
+    if abs(slope) > p.get("max_slope_annual", 0.10) * 1.000001:
+        return False
+    band = p.get("touch_band", 0.15) * height
+    gap = int(p.get("min_gap_weeks", 4))
+    if _count_touches(lh - top, 0.0, band, True, gap) < p.get("min_res_touches", 2):
+        return False
+    if _count_touches(ll - bot, 0.0, band, False, gap) < p.get("min_sup_touches", 2):
+        return False
+    return _count_swings(lh, ll, top, bot, band) >= p.get("min_swings", 3)
+
+
 def longest_base(weekly: pd.DataFrame, p: dict) -> Base | None:
     """La base valida più lunga tra min_weeks e max_weeks: 'the longer the base, the higher in space'."""
     excl = int(p.get("exclude_recent_weeks", 1))
@@ -298,11 +355,23 @@ def longest_base(weekly: pd.DataFrame, p: dict) -> Base | None:
         if key in _BASE_MEMO:
             n = _BASE_MEMO[key]
             return fit_base(weekly, n, p, a) if n else None
+    # La più lunga valida: dalla più lunga in giù, con controlli rapidi (stessi calcoli di fit_base,
+    # interrotti al primo requisito mancato); la base trovata viene poi ricalcolata per intero.
     best = None
-    for n in range(min_w, max_w + 1, step):
+    lengths = list(range(min_w, max_w + 1, step))
+    tbs = {}
+    if lengths:
+        if "lh" not in a:
+            a["lh"], a["ll"] = np.log(a["h"]), np.log(a["l"])
+            a["ty"] = np.log((a["h"] + a["l"] + a["c"]) / 3.0)
+        tbs = _window_quantiles(a, len(a["c"]) - excl, lengths, p.get("quantile", 0.95))
+    for n in reversed(lengths):
+        if not _quick_valid(a, n, p, tbs.get(n)):
+            continue
         b = fit_base(weekly, n, p, a)
         if b is not None and base_is_valid(b, p):
             best = b
+            break
     if key is not None:
         _BASE_MEMO[key] = best.weeks if best is not None else 0
     return best

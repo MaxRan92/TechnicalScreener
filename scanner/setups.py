@@ -291,9 +291,11 @@ def cond_relative_strength(daily, weekly, p):
     if ranks is None or sym not in ranks.columns:
         return False, {}
     day = daily.index[-1]
-    if day not in ranks.index:
+    # classifica del giorno (scanner) o della settimana che contiene il giorno (archivio storico, settimane W-FRI)
+    pos = ranks.index.searchsorted(day)
+    if pos >= len(ranks.index) or (ranks.index[pos] - day).days > 6:
         return False, {}
-    v = ranks.at[day, sym]
+    v = ranks.iat[pos, ranks.columns.get_loc(sym)]
     if pd.isna(v):
         return False, {}
     v = int(v)

@@ -191,3 +191,33 @@ def test_generic_blocks():
         {"type": "ma_cross", "negate": True, "params": {"fast": 50, "slow": 200, "mode": "above"}}]}, prices,
         signal_dates=False)
     assert "UP" not in set(neg.symbol)
+
+
+def test_training_archive_and_cases(tmp_path):
+    """Archivio storico e casi del Training: nessun dato futuro nel caso, prezzi riscalati a 100."""
+    import numpy as np
+    import pandas as pd
+    from scanner import history, training
+    rng = np.random.default_rng(7)
+
+    def fake(batch, start):
+        out = {}
+        for t in batch:
+            idx = pd.bdate_range("2003-01-01", "2012-12-31")
+            c = 30 * np.exp(np.cumsum(rng.normal(0.0004, 0.015, len(idx))))
+            out[t] = pd.DataFrame({"Open": c, "High": c * 1.01, "Low": c * 0.99, "Close": c, "Volume": 2e6}, index=idx)
+        return out
+
+    history._download = fake
+    history.build(["AAA", "BBB", "CCC"], tmp_path, pd.DataFrame({"symbol": ["AAA"], "name": ["A Inc"]}), pause=0, log=lambda *_: None)
+    arch = history.Archive(tmp_path)
+    assert set(arch.index()["symbol"]) == {"AAA", "BBB", "CCC"} and arch.rs() is not None
+    ep = training.pick_light(arch, {"min_price": 1, "min_dollar_volume": 0}, np.random.default_rng(1))
+    assert ep and abs(ep["candles"][ep["start"]][4] - 100) < 1e-6
+    df = arch.load(ep["symbol"])
+    case_day = pd.Timestamp(ep["signal_date"])
+    # le candele fino al caso corrispondono ai dati fino a quel giorno
+    assert ep["dates"][ep["start"]] == ep["signal_date"] and df.index.get_loc(case_day) >= training.MIN_BEFORE
+    cases = training.find_cases("AAA", df, {"name": "x", "filters": {"min_history_days": 300}, "conditions": [
+        {"type": "ma_cross", "params": {"timeframe": "D", "fast": 20, "slow": 50, "mode": "cross_up", "within_bars": 1}}]})
+    assert cases and all(c["pos"] >= training.MIN_BEFORE for c in cases)

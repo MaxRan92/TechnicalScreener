@@ -11,11 +11,13 @@ import time
 import json
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import streamlit as st
 import yaml
 
-from scanner import alerts, chart_widget, data, drawings, i18n, library, pricedb, remote, saved, ui, watchlist
+from scanner import (alerts, chart_widget, data, drawings, history, i18n, library, pricedb, remote, saved, training,
+                     ui, watchlist)
 from scanner import indicators as ind
 from scanner.i18n import fmt_date, fmt_ts, n_tickers, t
 from scanner.scan import (add_signal_dates, load_user_config, loosest_filters, public_columns, run_setup,
@@ -516,10 +518,10 @@ if CLOUD:   # account (prima era nel pannello laterale)
              f'{html.escape(t("sb.admin")) if IS_ADMIN else ""}</div>')
     _a2.button(t("login.logout"), on_click=st.logout, width="stretch", key="btn_logout")
 
-_tab_keys = ["scanner", "watchlist", "chart", "saved", "alerts"] + (["users"] if CLOUD and IS_ADMIN else [])
+_tab_keys = ["scanner", "watchlist", "chart", "saved", "training", "alerts"] + (["users"] if CLOUD and IS_ADMIN else [])
 _tabs = st.tabs([t(f"tab.{k}") for k in _tab_keys])
-tab_scan, tab_watch, tab_chart, tab_saved, tab_alerts = _tabs[:5]
-tab_users = _tabs[5] if len(_tabs) > 5 else None
+tab_scan, tab_watch, tab_chart, tab_saved, tab_train, tab_alerts = _tabs[:6]
+tab_users = _tabs[6] if len(_tabs) > 6 else None
 
 # --------------------------------------------------------------------------- #
 # Setup aperto nella libreria dello Scanner (usato anche da Search e Watchlist per base e canale)
@@ -1115,6 +1117,204 @@ with tab_alerts:
             st.write(f"**{subj}**")
             with st.container(border=True):
                 st.html(page)
+
+# --------------------------------------------------------------------------- #
+# Scheda Training: grafici storici a caso, date nascoste e prezzi riscalati, trade giorno per giorno
+# --------------------------------------------------------------------------- #
+HIST_DIR = ROOT / "data_cache" / ("history_remote" if CLOUD else "history")
+JOURNAL = "training/journal.json"
+HIST_WORKFLOW = "build-history.yml"
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def history_release() -> dict | None:
+    try:
+        return remote.release_info(GH_REPO, GH_TOKEN, "history")
+    except Exception:
+        return None
+
+
+@st.cache_resource(show_spinner=False, max_entries=1)
+def get_archive(stamp: str) -> history.Archive:
+    if CLOUD:
+        info = history_release() or {}
+        return history.Archive(HIST_DIR, fetch=lambda name: remote.download_asset(GH_REPO, GH_TOKEN, "history", name,
+                                                                                  HIST_DIR, info))
+    return history.Archive(HIST_DIR)
+
+
+def archive_stamp() -> str:
+    if CLOUD:
+        info = history_release() or {}
+        return (info.get("index.parquet") or {}).get("updated_at", "")
+    p = HIST_DIR / "meta.json"
+    return str(p.stat().st_mtime) if p.exists() else ""
+
+
+def load_journal() -> list[dict]:
+    try:
+        return json.loads(STORE.read_text(JOURNAL) or "[]")
+    except Exception:
+        return []
+
+
+def log_trades(ep: dict, trades: list[dict]) -> int:
+    """Aggiunge al diario i trade chiusi non ancora registrati (il grafico manda ogni volta l'elenco completo)."""
+    if not ep or not trades:
+        return 0
+    jr = load_journal()
+    have = {x.get("id") for x in jr}
+    new = []
+    for tr in trades:
+        if tr.get("id") in have:
+            continue
+        new.append({**tr, "setup": ep.get("setup") or t("tr.any"), "symbol": ep["symbol"], "name": ep.get("name", ""),
+                    "case_date": ep["dates"][ep["start"]], "entry_date": ep["dates"][ep["start"] + tr["entry_bar"]],
+                    "exit_date": ep["dates"][min(len(ep["dates"]) - 1, ep["start"] + tr["exit_bar"])],
+                    "logged_at": pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds")})
+    if new:
+        STORE.write_text(JOURNAL, json.dumps(jr + new), "Training: trade nel diario")
+    return len(new)
+
+
+with tab_train:
+    stamp_h = archive_stamp()
+    arch = get_archive(stamp_h) if stamp_h else None
+    if arch is None or not arch.available():
+        st.html(ui.section(t("tr.section")))
+        st.info(t("tr.no_archive"))
+        if CLOUD:
+            if IS_ADMIN:
+                run_h = None
+                try:
+                    run_h = remote.last_run(GH_REPO, GH_TOKEN, HIST_WORKFLOW)
+                except Exception:
+                    pass
+                if run_h and run_h["status"] in ("in_progress", "queued"):
+                    st.html(ui.loading_box(t("tr.building_remote"), t("db.remote_since", ts=fmt_ts(run_h["started"]))))
+                elif st.button(t("tr.build_remote"), type="primary", key="btn_hist_remote"):
+                    try:
+                        remote.dispatch_update(GH_REPO, GH_TOKEN, workflow=HIST_WORKFLOW)
+                        st.toast(t("tr.build_started"))
+                    except Exception as e:
+                        st.error(t("run.err", e=e))
+            else:
+                st.caption(t("tr.ask_admin"))
+        else:
+            lim = st.number_input(t("tr.build_limit"), 0, 10000, 0, 100, key="hist_limit")
+            if st.button(t("tr.build_local"), type="primary", key="btn_hist_local"):
+                from update_prices import select_tickers
+                with st.status(t("tr.building"), expanded=True) as stt:
+                    bar_ = st.progress(0.0)
+                    tick, univ_ = select_tickers(None)
+                    if lim:
+                        tick = tick[:int(lim)]
+                    history.build(tick, HIST_DIR, univ_, progress=lambda d, n: bar_.progress(d / max(n, 1)),
+                                  log=lambda m: st.write(m))
+                    stt.update(label=t("tr.built"), state="complete")
+                get_archive.clear()
+                st.rerun()
+    else:
+        hmeta = arch.meta()
+        modes = [None] + [s_["name"] for s_ in cfg["setups"]]
+        c1, c2, c3 = st.columns([2.2, 2.2, 1], vertical_alignment="bottom")
+        mode = c1.selectbox(t("tr.mode"), modes, key="tr_mode",
+                            format_func=lambda m: t("tr.any") if m is None else m)
+        y_max = pd.Timestamp(hmeta.get("built_at") or pd.Timestamp.now()).year
+        years = c2.slider(t("tr.years"), 1999, y_max, (1999, y_max), key="tr_years")
+        new_click = c3.button(t("tr.new"), type="primary", width="stretch", key="tr_new_btn")
+        light = {}
+        if mode is None:
+            l1, l2, _ = st.columns([1, 1, 2.2])
+            light["min_price"] = l1.number_input(t("tr.min_price"), 0.0, 1000.0, 5.0, 1.0, key="tr_minp")
+            light["min_dollar_volume"] = l2.number_input(t("tr.min_dvol"), 0.0, 1000.0, 5.0, 1.0, key="tr_mindv") * 1e6
+        light["years"] = years
+
+        ev = None
+        ep = st.session_state.get("tr_episode")
+        key_mode = (mode or "_any", years, json.dumps(light, sort_keys=True))
+        # un grafico nuovo solo se richiesto (o cambiando setup/filtri dopo aver iniziato): così la scheda
+        # non lavora per chi non la usa
+        want_new = new_click or (ep is not None and st.session_state.get("tr_key") != key_mode)
+        if ep is None and not want_new:
+            st.info(t("tr.start_hint"))
+        holder = st.empty()
+        if want_new:
+            rng = np.random.default_rng()
+            with holder.container():
+                with st.spinner(t("tr.searching")):
+                    if mode is None:
+                        ep_new = training.pick_light(arch, light, rng, avoid=(ep or {}).get("symbol"))
+                    else:
+                        stp = setups_by_name[mode]
+                        pk = "tr_pool_" + json.dumps([stp.get("filters"), stp.get("conditions"), years], sort_keys=True, default=str)
+                        pool = st.session_state.setdefault(pk, [])
+                        seen = st.session_state.setdefault(pk + "_seen", set())
+                        ep_new = training.pick_setup(arch, stp, rng, pool, seen, years=years,
+                                                     avoid=(ep or {}).get("symbol"))
+            holder.empty()
+            st.session_state["tr_key"] = key_mode
+            if ep_new is None:
+                st.warning(t("tr.not_found"))
+            else:
+                st.session_state["tr_episode"] = ep = ep_new
+                st.session_state["tr_n"] = st.session_state.get("tr_n", 0) + 1
+        if ep:
+            ev = chart_widget.trainer_chart(ep, title=t("tr.chart_n", n=st.session_state.get("tr_n", 1)), key="trainer")
+            if ev and ev.get("nonce") != st.session_state.get("tr_nonce") and ev.get("episode") == ep["id"]:
+                st.session_state["tr_nonce"] = ev.get("nonce")
+                log_trades(ep, ev.get("trades") or [])
+                if ev.get("action") == "new":
+                    st.session_state.pop("tr_episode", None)
+                    st.rerun()
+
+        # ---------------------------------------------------------------- diario
+        jr = load_journal()
+        st.html(ui.section(t("tr.journal")))
+        if not jr:
+            st.caption(t("tr.journal_empty"))
+        else:
+            jdf = pd.DataFrame(jr)
+            setups_j = ["__all__"] + sorted(jdf["setup"].dropna().unique().tolist())
+            f1, f2 = st.columns([2, 5], vertical_alignment="bottom")
+            sel = f1.selectbox(t("tr.filter"), setups_j, key="tr_jfilter",
+                               format_func=lambda x: t("tr.all") if x == "__all__" else x)
+            view = jdf if sel == "__all__" else jdf[jdf["setup"] == sel]
+            stt = training.stats(view.to_dict("records"))
+            kp = [(t("tr.k_n"), f"{stt['n']}", ""),
+                  (t("tr.k_win"), f"{stt['win_rate']:.0%}", ""),
+                  (t("tr.k_avg"), f"{stt['avg_r']:+.2f}R", "pos" if stt["avg_r"] >= 0 else "neg"),
+                  (t("tr.k_tot"), f"{stt['total_r']:+.1f}R", "pos" if stt["total_r"] >= 0 else "neg"),
+                  (t("tr.k_wl"), f"{stt['avg_win']:+.2f}R / {stt['avg_loss']:+.2f}R", ""),
+                  (t("tr.k_days"), f"{stt['avg_days']:.0f}", "")]
+            st.html('<div class="tr-kpis">' + "".join(
+                f'<div><span>{html.escape(a)}</span><b class="{c}">{html.escape(b)}</b></div>' for a, b, c in kp) + "</div>")
+            if len(view) > 1:
+                curve = view["r"].astype(float).cumsum().reset_index(drop=True)
+                st.line_chart(curve.rename(t("tr.curve")), height=180, color="#14b8a6")
+            show = view.iloc[::-1].head(100)
+            cols_j = ["exit_date", "symbol", "setup", "side", "order_type", "entry", "exit", "r", "pct", "days", "reason",
+                      "mfe_r", "mae_r", "case_date"]
+            show = show[[c for c in cols_j if c in show.columns]].rename(columns={
+                "exit_date": t("tr.c_exit_date"), "symbol": "Ticker", "setup": "Setup", "side": t("tr.c_side"),
+                "order_type": t("tr.c_type"), "entry": t("tr.c_entry"), "exit": t("tr.c_exit"), "r": "R",
+                "pct": "%", "days": t("tr.c_days"), "reason": t("tr.c_reason"), "mfe_r": "MFE (R)", "mae_r": "MAE (R)",
+                "case_date": t("tr.c_case")})
+            st.dataframe(show, hide_index=True, width="stretch",
+                         column_config={"R": st.column_config.NumberColumn(format="%+.2f"),
+                                        "%": st.column_config.NumberColumn(format="%+.1f"),
+                                        t("tr.c_entry"): st.column_config.NumberColumn(format="%.2f"),
+                                        t("tr.c_exit"): st.column_config.NumberColumn(format="%.2f"),
+                                        "MFE (R)": st.column_config.NumberColumn(format="%.2f"),
+                                        "MAE (R)": st.column_config.NumberColumn(format="%.2f")})
+            st.caption(t("tr.prices_note"))
+            with st.popover(t("tr.reset")):
+                st.write(t("tr.reset_q"))
+                if st.button(t("tr.reset_ok"), type="primary", key="tr_reset_ok"):
+                    STORE.write_text(JOURNAL, "[]", "Training: diario azzerato")
+                    st.rerun()
+        st.caption(t("tr.archive_info", n=hmeta.get("n_symbols", 0), ts=fmt_ts(hmeta.get("built_at", ""))))
+
 
 # --------------------------------------------------------------------------- #
 # Scheda Utenti (solo amministratore, online)

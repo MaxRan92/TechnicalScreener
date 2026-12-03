@@ -172,3 +172,29 @@ Besides lateral base, weekly channel, 52-week high, moving average and volume su
 Every condition has a **NOT** switch to exclude the stocks that meet it.
 Four ready-made examples are added once to each library (and are always available from **New setup → From a template**):
 pullback to the 50-day, volatility contraction (VCP), relative strength leaders, bull flag. They start with “Include in Run all” off.
+
+
+## Training
+
+The **Training** tab shows random historical charts and lets you trade them day by day.
+
+- **Charts from**: a saved setup (only the weeks in which the setup switched on, with its levels drawn) or
+  **Any chart** with a few filters (minimum price, minimum average traded value). You can limit the years.
+- Dates and ticker are hidden and prices are rescaled (close on the case date = 100).
+- **Order**: Buy or Sell, at market (next day's open), stop or limit; stop loss required, take profit optional.
+  Drag the lines on the chart to move entry, stop and target.
+- **Next day** (or →), **+5 days** (Shift+→), **Fast-forward to exit**. After closing you can keep going and
+  re-enter on the same chart; **New chart** only when you want.
+- Fills are realistic: gaps through the stop or target fill at the open; inside a bar the price is assumed to go
+  open → low → high → close on up days and open → high → low → close on down days.
+- **Reveal** shows ticker, company and real dates. Every closed trade goes to the **trade journal** with its
+  result in R (multiples of the initial risk) and the stats per setup.
+
+### Training archive
+
+Daily prices since 1999 are kept in a separate archive (release **history**), loaded one ticker at a time.
+It is built by the **Archivio storico (Training)** workflow: run it once from *Actions* (or from the button in the
+Training tab, admin only); it then refreshes on the 2nd of every month. The first build takes 30–90 minutes.
+Locally: `python build_history.py` (writes `data_cache/history`).
+
+Only stocks listed today are included (delisted companies are missing): results are somewhat optimistic.

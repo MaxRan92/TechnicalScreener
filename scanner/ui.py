@@ -150,6 +150,11 @@ input::placeholder, textarea::placeholder {{ color: #cbd5e1 !important; opacity:
 [data-testid="stExpander"] summary:has([data-testid="stExpanderIconSpinner"]) > span {{
   animation: pb-pulse-text 1.6s ease-in-out infinite; transform-origin: left center; }}
 [data-testid="stExpander"] summary:has([data-testid="stExpanderIconSpinner"]) p {{ font-weight: 600; font-size: .95rem; }}
+.tr-kpis {{ display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 4px 0 10px; }}
+.tr-kpis > div {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 8px; padding: 10px 12px; }}
+.tr-kpis span {{ display: block; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: {TEXT}; }}
+.tr-kpis b {{ display: block; font-size: 1.15rem; margin-top: 4px; color: {TEXT}; white-space: nowrap; }}
+.tr-kpis b.pos {{ color: #22c55e; }} .tr-kpis b.neg {{ color: #ef4444; }}
 @keyframes pb-pulse-text {{ 0%, 100% {{ transform: scale(1); }} 50% {{ transform: scale(1.05); }} }}
 </style>
 """
