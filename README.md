@@ -187,8 +187,12 @@ The **Training** tab shows random historical charts and lets you trade them day 
   re-enter on the same chart; **New chart** only when you want.
 - Fills are realistic: gaps through the stop or target fill at the open; inside a bar the price is assumed to go
   open → low → high → close on up days and open → high → low → close on down days.
-- **Reveal** shows ticker, company and real dates. Every closed trade goes to the **trade journal** with its
-  result in R (multiples of the initial risk) and the stats per setup.
+- Stop and target can be changed at any time (fields, sliders or dragging the lines; the cursor turns into a hand).
+- **Close & reveal** closes any open position at the last close, shows ticker, company, real dates and real prices,
+  and ends trading on that chart (you can still look at the following days and save it to Saved charts).
+- Full-window button at the top right (Esc to exit).
+- Every closed trade goes to the **trade journal** with its result in R (multiples of the initial risk) and the stats
+  per setup. Click a row to review the trade on its chart below (real prices), and save it to Saved charts.
 
 ### Training archive
 
@@ -197,7 +201,6 @@ It is built by the **Archivio storico (Training)** workflow: run it once from *A
 Training tab, admin only); it then refreshes on the 2nd of every month. The first build takes 30–90 minutes.
 Locally: `python build_history.py` (writes `data_cache/history`).
 
-Only stocks listed today are included (delisted companies are missing): results are somewhat optimistic.
 
 
 ## Full price history in every chart

@@ -119,12 +119,14 @@ S: dict[str, tuple[str, str]] = {
                        "Ingresso e uscita sono in prezzi riscalati (chiusura del giorno del caso = 100). I risultati in R "
                        "sono multipli del rischio iniziale (ingresso − stop iniziale)."),
     "tr.reset": ("Reset journal", "Azzera diario"),
+    "tr.review": ("Review", "Revisione"),
+    "tr.review_title": ("Review · {sym} · case of {d}", "Revisione · {sym} · caso del {d}"),
+    "tr.review_missing": ("This ticker is no longer in the archive.", "Questo titolo non è più nell'archivio."),
+    "tr.journal_hint": ("Click a row to review the trade on its chart.", "Clicca una riga per rivedere il trade sul suo grafico."),
     "tr.reset_q": ("Delete all trades in the journal?", "Eliminare tutti i trade del diario?"),
     "tr.reset_ok": ("Delete", "Elimina"),
-    "tr.archive_info": ("Archive: {n} tickers, daily prices since 1999 · built {ts}. Only stocks listed today: "
-                        "delisted companies are missing, so results are somewhat optimistic.",
-                        "Archivio: {n} titoli, prezzi giornalieri dal 1999 · creato {ts}. Solo titoli quotati oggi: "
-                        "mancano le società uscite dal listino, quindi i risultati sono un po' ottimistici."),
+    "tr.archive_info": ("Archive: {n} tickers, daily prices since 1999 · built {ts}.",
+                        "Archivio: {n} titoli, prezzi giornalieri dal 1999 · creato {ts}."),
 
     # ---------------------------------------------------------------- sidebar (setup)
     "sb.signed_in": ("Signed in as **{email}**", "Accesso come **{email}**"),

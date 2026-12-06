@@ -1205,6 +1205,20 @@ def load_journal() -> list[dict]:
         return []
 
 
+def save_training_chart(ep: dict, ev: dict, status_key: str) -> None:
+    """Salva il grafico del Training in Grafici salvati: prezzi e date veri, trade come disegni, nota con i dettagli."""
+    try:
+        trades = ev.get("trades") or []
+        saved.save(STORE, {"symbol": ep["symbol"], "timeframe": "D", "note": training.trade_note(ep, trades),
+                           "drawings": training.trade_drawings(ep, trades), "png": ev.get("png") or ""},
+                   setup=ep.get("setup") or t("tr.any"))
+        st.session_state[status_key] = {"nonce": ev.get("nonce"), "ok": True}
+        st.toast(t("chart.added_gallery"))
+    except Exception as e:
+        st.session_state[status_key] = {"nonce": ev.get("nonce"), "ok": False, "error": f"{type(e).__name__}: {e}"}
+    st.rerun()
+
+
 def log_trades(ep: dict, trades: list[dict]) -> int:
     """Aggiunge al diario i trade chiusi non ancora registrati (il grafico manda ogni volta l'elenco completo)."""
     if not ep or not trades:
@@ -1307,10 +1321,13 @@ with tab_train:
                 st.session_state["tr_episode"] = ep = ep_new
                 st.session_state["tr_n"] = st.session_state.get("tr_n", 0) + 1
         if ep:
-            ev = chart_widget.trainer_chart(ep, title=t("tr.chart_n", n=st.session_state.get("tr_n", 1)), key="trainer")
+            ev = chart_widget.trainer_chart(ep, title=t("tr.chart_n", n=st.session_state.get("tr_n", 1)), key="trainer",
+                                            save_status=st.session_state.get("tr_save_status"))
             if ev and ev.get("nonce") != st.session_state.get("tr_nonce") and ev.get("episode") == ep["id"]:
                 st.session_state["tr_nonce"] = ev.get("nonce")
                 log_trades(ep, ev.get("trades") or [])
+                if ev.get("action") == "save":
+                    save_training_chart(ep, ev, "tr_save_status")
                 if ev.get("action") == "new":
                     st.session_state.pop("tr_episode", None)
                     st.rerun()
@@ -1347,14 +1364,38 @@ with tab_train:
                 "order_type": t("tr.c_type"), "entry": t("tr.c_entry"), "exit": t("tr.c_exit"), "r": "R",
                 "pct": "%", "days": t("tr.c_days"), "reason": t("tr.c_reason"), "mfe_r": "MFE (R)", "mae_r": "MAE (R)",
                 "case_date": t("tr.c_case")})
-            st.dataframe(show, hide_index=True, width="stretch",
+            sel_ev = st.dataframe(show, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-cell",
+                         key="tr_journal_tbl",
                          column_config={"R": st.column_config.NumberColumn(format="%+.2f"),
                                         "%": st.column_config.NumberColumn(format="%+.1f"),
                                         t("tr.c_entry"): st.column_config.NumberColumn(format="%.2f"),
                                         t("tr.c_exit"): st.column_config.NumberColumn(format="%.2f"),
                                         "MFE (R)": st.column_config.NumberColumn(format="%.2f"),
                                         "MAE (R)": st.column_config.NumberColumn(format="%.2f")})
-            st.caption(t("tr.prices_note"))
+            st.caption(t("tr.prices_note") + " " + t("tr.journal_hint"))
+            sel_ = getattr(sel_ev, "selection", None) if sel_ev else None
+            cells_ = (sel_.get("cells", []) if isinstance(sel_, dict) else getattr(sel_, "cells", [])) if sel_ else []
+            picked = [int(c[0]) for c in cells_]
+            if picked:
+                row = view.iloc[::-1].head(100).iloc[picked[0]]
+                ep_id = str(row["id"]).rsplit("-", 1)[0]
+                rv = st.session_state.get("tr_review")
+                if not rv or rv.get("ep_id") != ep_id:
+                    rv_ep = training.review_episode(arch, row["symbol"], row["case_date"], row.get("setup", ""))
+                    rv = {"ep_id": ep_id, "ep": rv_ep}
+                    st.session_state["tr_review"] = rv
+                if rv["ep"] is None:
+                    st.warning(t("tr.review_missing"))
+                else:
+                    rv_ep = rv["ep"]
+                    rv_trades = [r for r in jr if str(r.get("id", "")).startswith(ep_id + "-")]
+                    st.html(ui.section(t("tr.review_title", sym=row["symbol"], d=row["case_date"])))
+                    ev2 = chart_widget.trainer_chart(rv_ep, title=t("tr.review"), key="trainer_review",
+                                                     review={"trades": rv_trades},
+                                                     save_status=st.session_state.get("tr_rsave_status"))
+                    if ev2 and ev2.get("action") == "save" and ev2.get("nonce") != st.session_state.get("tr_rnonce"):
+                        st.session_state["tr_rnonce"] = ev2.get("nonce")
+                        save_training_chart(rv_ep, {**ev2, "trades": rv_trades}, "tr_rsave_status")
             with st.popover(t("tr.reset")):
                 st.write(t("tr.reset_q"))
                 if st.button(t("tr.reset_ok"), type="primary", key="tr_reset_ok"):

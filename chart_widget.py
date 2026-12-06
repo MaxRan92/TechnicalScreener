@@ -155,7 +155,8 @@ _TRAINER_DIR = Path(__file__).resolve().parent / "trainer_component"
 _trainer = None
 
 
-def trainer_chart(episode: dict, *, title: str = "", key: str = "trainer"):
+def trainer_chart(episode: dict, *, title: str = "", key: str = "trainer", review: dict | None = None,
+                  save_status: dict | None = None):
     """Grafico del simulatore: tutta la simulazione (Next day, ordini, stop/target) avviene nel browser.
     Ritorna {"action": "trades"|"new", "episode", "trades", "nonce"} quando un trade si chiude o si chiede
     un nuovo grafico, altrimenti None."""
@@ -163,5 +164,6 @@ def trainer_chart(episode: dict, *, title: str = "", key: str = "trainer"):
     if _trainer is None:
         import streamlit.components.v1 as components
         _trainer = components.declare_component("trainer_chart", path=str(_TRAINER_DIR))
-    ep = {k: episode[k] for k in ("id", "symbol", "name", "sector", "setup", "start", "candles", "levels", "dates")}
-    return _trainer(episode=ep, title=title, lang=get_lang(), key=key, default=None)
+    ep = {k: episode[k] for k in ("id", "symbol", "name", "sector", "setup", "start", "candles", "levels", "dates", "scale")}
+    return _trainer(episode=ep, title=title, lang=get_lang(), key=key, review=review, save_status=save_status,
+                    default=None)
