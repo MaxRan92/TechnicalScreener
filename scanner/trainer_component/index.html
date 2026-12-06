@@ -495,10 +495,17 @@ function closePos(x) {
 }
 const round = v => Math.round(v * 10000) / 10000;
 
+// In tutta finestra i trade chiusi non vengono mandati subito all'app: ogni invio la fa ricaricare e la pagina
+// sotto lampeggerebbe sopra il grafico. Partono all'uscita dalla tutta finestra (o con Nuovo grafico / Salva).
+let pendingReport = false;
 function report(action) {
+  if (action === "trades" && full) { pendingReport = true; return; }
+  pendingReport = false;
   nonce += 1;
   ST.value({ action, nonce, episode: ep.id, trades });
 }
+function flushReport() { if (pendingReport) report("trades"); }
+window.addEventListener("pagehide", () => { if (pendingReport) { full = false; flushReport(); } });
 
 // ------------------------------------------------------------------ Pannello ordine / posizione
 let drafts = {};    // valori digitati ma non ancora inviati (per lato)
@@ -820,12 +827,13 @@ function setFull(on) {
     let st = pd.getElementById("pb-full-window");
     if (on && !st) {
       st = pd.createElement("style"); st.id = "pb-full-window";
-      st.textContent = 'section[data-testid="stSidebar"], header[data-testid="stHeader"], [data-testid="stSidebarCollapsedControl"] { display: none !important; } body { overflow: hidden !important; }';
+      st.textContent = 'section[data-testid="stSidebar"], header[data-testid="stHeader"], [data-testid="stSidebarCollapsedControl"], [data-testid="stStatusWidget"], [data-testid="stToast"], [data-testid="stToastContainer"] { display: none !important; } body { overflow: hidden !important; } [data-stale="true"], .stElementContainer, [data-testid="stElementContainer"] { opacity: 1 !important; transition: none !important; }';
       pd.head.appendChild(st);
     } else if (!on && st) st.remove();
   } catch (e) {}
   setFsButton();
   if (chart) { applyIndicators(); chart.scrollToRealTime(); }
+  if (!on) flushReport();
 }
 function setFsButton() {
   const b = $("fsBtn");
