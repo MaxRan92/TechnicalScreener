@@ -596,7 +596,11 @@ if CLOUD:   # account (prima era nel pannello laterale)
     _a2.button(t("login.logout"), on_click=st.logout, width="stretch", key="btn_logout")
 
 _tab_keys = ["scanner", "watchlist", "chart", "saved", "training", "leaderboard", "alerts"] + (["users"] if CLOUD and IS_ADMIN else [])
-_tabs = st.tabs([t(f"tab.{k}") for k in _tab_keys])
+_tab_labels = {k: t(f"tab.{k}") for k in _tab_keys}
+_goto = st.session_state.pop("goto_tab", None)       # passaggio a un'altra scheda chiesto dal codice
+if _goto in _tab_labels:
+    st.session_state["main_tabs"] = _tab_labels[_goto]
+_tabs = st.tabs(list(_tab_labels.values()), key="main_tabs", on_change="rerun")
 tab_scan, tab_watch, tab_chart, tab_saved, tab_train, tab_board, tab_alerts = _tabs[:7]
 tab_users = _tabs[7] if len(_tabs) > 7 else None
 
@@ -1406,6 +1410,7 @@ def resume_session(items: list[dict], s_: dict) -> None:
     save_sessions(items, "Training: sessione ripresa")
     st.session_state.pop("tr_episode", None)
     st.session_state["tr_resumed"] = s_.get("name") or sessions.default_name(s_)
+    st.session_state["goto_tab"] = "training"           # si continua a tradare nella scheda Training
     st.rerun()
 
 
@@ -1571,6 +1576,7 @@ with tab_train:
                         st.session_state.pop("tr_episode", None)
                         st.session_state["tr_just_ended"] = act["name"]
                         st.session_state["tr_board_pick"] = act["id"]
+                        st.session_state["goto_tab"] = "leaderboard"
                         st.rerun()
 
                 ep = st.session_state.get("tr_episode")
