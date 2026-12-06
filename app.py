@@ -1301,6 +1301,9 @@ def show_review(tr: dict, key: str, pool: list[dict]) -> None:
 
 def board(items: list[dict]) -> None:
     """Classifica delle sessioni, KPI per setup, migliori trade, dettaglio di una sessione."""
+    resumed = st.session_state.pop("tr_resumed", None)
+    if resumed:
+        st.success(t("tr.resumed_board", n=resumed))
     if not items:
         st.info(t("tr.board_empty"))
         return
@@ -1392,6 +1395,20 @@ def equity_chart(curve: list[float]) -> None:
                     .configure(background="transparent"), width="stretch")
 
 
+def resume_label(s_: dict) -> str:
+    x = sessions.stats(s_)
+    return (f"{s_.get('name') or sessions.default_name(s_)} · {s_['setup']} · {x['n']} trade · "
+            f"${x['balance']:,.0f} ({x['return']:+.1%})")
+
+
+def resume_session(items: list[dict], s_: dict) -> None:
+    sessions.resume(s_)
+    save_sessions(items, "Training: sessione ripresa")
+    st.session_state.pop("tr_episode", None)
+    st.session_state["tr_resumed"] = s_.get("name") or sessions.default_name(s_)
+    st.rerun()
+
+
 def session_kpis(s_: dict) -> None:
     x = sessions.stats(s_)
     pf_ = x["profit_factor"]
@@ -1438,6 +1455,10 @@ def session_detail(items: list[dict], s_: dict) -> None:
         equity_chart(curve)
     trade_table(s_["trades"][::-1], "det_" + s_["id"])
     if s_.get("status") == "ended":
+        busy = sessions.active(items)
+        if st.button(t("tr.resume"), key=f"tr_res_{s_['id']}", type="primary", disabled=busy is not None,
+                     help=t("tr.resume_busy", n=busy.get("name") or sessions.default_name(busy)) if busy else t("tr.resume_help")):
+            resume_session(items, s_)
         with st.popover(t("tr.delete_session")):
             st.write(t("tr.delete_session_q"))
             if st.button(t("tr.reset_ok"), type="primary", key=f"tr_del_{s_['id']}"):
@@ -1492,6 +1513,9 @@ with tab_train:
             ended_name = st.session_state.pop("tr_just_ended", None)
             if ended_name:
                 st.success(t("tr.ended_msg", n=ended_name))
+            resumed = st.session_state.get("tr_resumed")
+            if resumed and act is not None:
+                st.success(t("tr.resumed_msg", n=resumed))     # lo toglie la scheda Leaderboard, che viene dopo
             if act is None:
                 # ---------------------------------------------------- nuova sessione
                 st.html(ui.section(t("tr.new_session")))
@@ -1513,6 +1537,15 @@ with tab_train:
                     st.session_state.pop("tr_episode", None)
                     st.rerun()
                 st.caption(t("tr.session_help"))
+                ended_s = [x for x in SESS if x.get("status") == "ended"]
+                if ended_s:
+                    st.html(ui.section(t("tr.resume_title")))
+                    r1, r2 = st.columns([3.2, 1.2], vertical_alignment="bottom")
+                    ended_s = sorted(ended_s, key=lambda x: str(x.get("ended_at") or ""), reverse=True)
+                    rid = r1.selectbox(t("tr.resume_pick"), [x["id"] for x in ended_s], key="tr_resume_pick",
+                                       format_func=lambda i: resume_label(sessions.get(SESS, i)))
+                    if r2.button(t("tr.resume"), width="stretch", key="tr_resume_btn"):
+                        resume_session(SESS, sessions.get(SESS, rid))
             else:
                 # ---------------------------------------------------- sessione in corso
                 stt = sessions.stats(act)

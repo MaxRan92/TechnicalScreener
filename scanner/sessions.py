@@ -68,6 +68,13 @@ def end(s: dict, name: str, note: str) -> None:
     s["note"] = note.strip()
 
 
+def resume(s: dict) -> None:
+    """Riapre una sessione conclusa: si riparte dal suo saldo, nome e note restano."""
+    s["status"] = "active"
+    s["resumed_at"] = _now()
+    s["ended_at"] = None
+
+
 def default_name(s: dict) -> str:
     return f"{s['setup']} · {str(s.get('started_at', ''))[:10]}"
 
