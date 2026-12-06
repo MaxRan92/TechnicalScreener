@@ -191,8 +191,11 @@ The **Training** tab shows random historical charts and lets you trade them day 
 - **Close & reveal** closes any open position at the last close, shows ticker, company, real dates and real prices,
   and ends trading on that chart (you can still look at the following days and save it to Saved charts).
 - Full-window button at the top right (Esc to exit).
-- Every closed trade goes to the **trade journal** with its result in R (multiples of the initial risk) and the stats
-  per setup. Click a row to review the trade on its chart below (real prices), and save it to Saved charts.
+- **Sessions**: each session uses one setup (or any chart) and a **$10,000 account**. Each trade uses 10–100% of the
+  current balance (compounding); P&L is shown in dollars, with R alongside. **End session** (name + notes) puts it in the
+  **Leaderboard**: KPIs per setup (sessions, average/best/worst session return, sessions in profit, win rate, profit
+  factor, average R and trade), ranking by return, best trades, and a click on a session shows its account curve and
+  trades; a click on a trade opens its chart (real prices), which can be saved to Saved charts.
 
 ### Training archive
 

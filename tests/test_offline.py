@@ -221,3 +221,33 @@ def test_training_archive_and_cases(tmp_path):
     cases = training.find_cases("AAA", df, {"name": "x", "filters": {"min_history_days": 300}, "conditions": [
         {"type": "ma_cross", "params": {"timeframe": "D", "fast": 20, "slow": 50, "mode": "cross_up", "within_bars": 1}}]})
     assert cases and all(c["pos"] >= training.MIN_BEFORE for c in cases)
+
+
+def test_sessions_account():
+    """Conto delle sessioni: interesse composto, drawdown, statistiche per setup, conversione del vecchio diario."""
+    import json
+    from scanner import sessions
+
+    class Mem:
+        def __init__(self): self.f = {}
+        def read_text(self, p): return self.f.get(p)
+        def write_text(self, p, txt, msg=""): self.f[p] = txt
+
+    st_ = Mem()
+    st_.f[sessions.OLD_JOURNAL] = json.dumps([{"id": "e1-1", "setup": "Base", "pct": 10.0, "r": 1.0, "days": 5},
+                                              {"id": "e2-1", "setup": "Base", "pct": -5.0, "r": -0.5, "days": 3}])
+    items = sessions.load(st_)
+    assert len(items) == 1 and items[0]["legacy"] and abs(sessions.balance(items[0]) - 10450) < 0.01   # 10000*1.1*0.95
+    s = sessions.start(items, "VCP", {}, (1999, 2026))
+    ep = {"id": "ep9", "symbol": "X", "start": 0, "dates": ["2010-01-04", "2010-01-05", "2010-01-06"], "scale": 2.0}
+    sessions.add_trades(s, ep, [{"id": "ep9-1", "entry_bar": 1, "exit_bar": 2, "pct": 20.0, "r": 2.0, "size_pct": 50}])
+    assert abs(sessions.balance(s) - 11000) < 0.01          # 50% del conto, +20% → +$1.000
+    sessions.add_trades(s, ep, [{"id": "ep9-1", "entry_bar": 1, "exit_bar": 2, "pct": 20.0, "r": 2.0, "size_pct": 50},
+                                {"id": "ep9-2", "entry_bar": 1, "exit_bar": 2, "pct": -10.0, "r": -1.0, "size_pct": 100}])
+    assert len(s["trades"]) == 2 and abs(sessions.balance(s) - 9900) < 0.01
+    x = sessions.stats(s)
+    assert abs(x["max_dd"] - (9900 / 11000 - 1)) < 1e-9 and x["win_rate"] == 0.5
+    sessions.end(s, "", "note")
+    assert s["status"] == "ended" and s["name"].startswith("VCP")
+    assert sessions.setup_stats(items, "VCP")["sessions"] == 1
+    assert sessions.best_trades(items, None)[0]["pct"] == 20.0

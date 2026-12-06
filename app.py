@@ -16,8 +16,8 @@ import pandas as pd
 import streamlit as st
 import yaml
 
-from scanner import (alerts, chart_widget, data, drawings, history, i18n, library, pricedb, remote, saved, training,
-                     ui, watchlist)
+from scanner import (alerts, chart_widget, data, drawings, history, i18n, library, pricedb, remote, saved, sessions,
+                     training, ui, watchlist)
 from scanner import indicators as ind
 from scanner.i18n import fmt_date, fmt_ts, n_tickers, t
 from scanner.scan import (add_signal_dates, load_user_config, loosest_filters, public_columns, run_setup,
@@ -1219,23 +1219,194 @@ def save_training_chart(ep: dict, ev: dict, status_key: str) -> None:
     st.rerun()
 
 
-def log_trades(ep: dict, trades: list[dict]) -> int:
-    """Aggiunge al diario i trade chiusi non ancora registrati (il grafico manda ogni volta l'elenco completo)."""
-    if not ep or not trades:
-        return 0
-    jr = load_journal()
-    have = {x.get("id") for x in jr}
-    new = []
-    for tr in trades:
-        if tr.get("id") in have:
+def load_sessions() -> list[dict]:
+    """Sessioni dell'utente (lette una volta per visita, poi tenute in memoria e riscritte a ogni modifica)."""
+    if "tr_sessions" not in st.session_state:
+        st.session_state["tr_sessions"] = sessions.load(STORE)
+    return st.session_state["tr_sessions"]
+
+
+def save_sessions(items: list[dict], msg: str) -> None:
+    try:
+        sessions.save(STORE, items, msg)
+    except Exception as e:
+        st.error(t("run.err", e=e))
+
+
+def kp_html(items: list[tuple]) -> None:
+    st.html('<div class="tr-kpis">' + "".join(
+        f'<div><span>{html.escape(a)}</span><b class="{c}">{html.escape(b)}</b></div>' for a, b, c in items) + "</div>")
+
+
+def pick_row(df: pd.DataFrame, key: str, column_config: dict | None = None) -> int | None:
+    """Tabella: un clic su una cella qualsiasi seleziona la riga (niente caselle). None se nessun clic."""
+    ev_ = st.dataframe(df, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-cell",
+                       key=key, column_config=column_config or {})
+    sel_ = getattr(ev_, "selection", None) if ev_ else None
+    cells_ = (sel_.get("cells", []) if isinstance(sel_, dict) else getattr(sel_, "cells", [])) if sel_ else []
+    return int(cells_[0][0]) if cells_ else None
+
+
+TRADE_COLS = {"exit_date": "tr.c_exit_date", "symbol": None, "side": "tr.c_side", "size_pct": "tr.c_size",
+              "entry": "tr.c_entry", "exit": "tr.c_exit", "pnl_usd": "tr.c_pnl", "pct": "%", "r": "R",
+              "balance_after": "tr.c_balance", "days": "tr.c_days", "reason": "tr.c_reason", "case_date": "tr.c_case"}
+
+
+def trade_table(trades: list[dict], key: str, extra: dict | None = None) -> None:
+    """Trade (più recenti prima); un clic apre sotto il grafico del trade, con prezzi veri."""
+    if not trades:
+        return
+    df = pd.DataFrame(trades)
+    cols = {**(extra or {}), **TRADE_COLS}
+    df = df[[c for c in cols if c in df.columns]].copy()
+    k = df.get("scale")
+    for c in ("entry", "exit"):     # prezzi veri (nel simulatore erano riscalati a 100)
+        if c in df.columns:
+            df[c] = [float(v) / float(sc) if sc else float(v) for v, sc in
+                     zip(df[c], [tr.get("scale") or 0 for tr in trades])]
+    names = {c: ("Ticker" if c == "symbol" else (t(v) if v and v.startswith("tr.") else (v or c))) for c, v in cols.items()}
+    df = df.rename(columns=names)
+    cc = {names.get("pnl_usd"): st.column_config.NumberColumn(format="%+,.0f"),
+          names.get("balance_after"): st.column_config.NumberColumn(format="$%,.0f"),
+          "R": st.column_config.NumberColumn(format="%+.2f"), "%": st.column_config.NumberColumn(format="%+.1f"),
+          names.get("entry"): st.column_config.NumberColumn(format="%.2f"),
+          names.get("exit"): st.column_config.NumberColumn(format="%.2f"),
+          names.get("size_pct"): st.column_config.NumberColumn(format="%d%%")}
+    i = pick_row(df, f"tbl_tr_{key}", {k_: v_ for k_, v_ in cc.items() if k_})
+    st.caption(t("tr.journal_hint"))
+    if i is not None:
+        show_review(trades[i], key, trades)
+
+
+def show_review(tr: dict, key: str, pool: list[dict]) -> None:
+    """Grafico di revisione: il caso del trade con tutti i trade fatti su quel grafico."""
+    ep_id = tr.get("episode") or str(tr.get("id", "")).rsplit("-", 1)[0]
+    cache = st.session_state.setdefault("tr_review_cache", {})
+    if ep_id not in cache:
+        arch_ = get_archive(archive_stamp())
+        cache[ep_id] = training.review_episode(arch_, tr["symbol"], tr["case_date"], tr.get("setup", ""))
+    rv_ep = cache[ep_id]
+    if rv_ep is None:
+        st.warning(t("tr.review_missing"))
+        return
+    rv_ep = {**rv_ep, "id": ep_id}
+    rv_trades = [x for x in pool if (x.get("episode") or str(x.get("id", "")).rsplit("-", 1)[0]) == ep_id]
+    st.html(ui.section(t("tr.review_title", sym=tr["symbol"], d=tr["case_date"])))
+    ev2 = chart_widget.trainer_chart(rv_ep, title=t("tr.review"), key=f"trainer_review_{key}", review={"trades": rv_trades},
+                                     save_status=st.session_state.get(f"tr_rsave_{key}"))
+    if ev2 and ev2.get("action") == "save" and ev2.get("nonce") != st.session_state.get(f"tr_rnonce_{key}"):
+        st.session_state[f"tr_rnonce_{key}"] = ev2.get("nonce")
+        save_training_chart(rv_ep, {**ev2, "trades": rv_trades}, f"tr_rsave_{key}")
+
+
+def board(items: list[dict]) -> None:
+    """Classifica delle sessioni, KPI per setup, migliori trade, dettaglio di una sessione."""
+    if not items:
+        st.info(t("tr.board_empty"))
+        return
+    setups_b = sorted({s_["setup"] for s_ in items})
+    f1, _ = st.columns([2, 5])
+    sel = f1.selectbox(t("tr.filter"), ["__all__"] + setups_b, key="tr_bfilter",
+                       format_func=lambda x: t("tr.all") if x == "__all__" else x)
+    setup_f = None if sel == "__all__" else sel
+    ag = sessions.setup_stats(items, setup_f)
+    st.html(ui.section(t("tr.setup_stats", s=t("tr.all") if setup_f is None else setup_f)))
+    if ag["sessions"]:
+        pf_ = ag["profit_factor"]
+        kp_html([(t("tr.k_sessions"), f"{ag['sessions']}", ""),
+                 (t("tr.k_avg_ret"), f"{ag['avg_return']:+.1%}", "pos" if ag["avg_return"] >= 0 else "neg"),
+                 (t("tr.k_best_ret"), f"{ag['best_return']:+.1%}", "pos" if ag["best_return"] >= 0 else "neg"),
+                 (t("tr.k_pos"), f"{ag['positive']:.0%}", ""),
+                 (t("tr.k_win"), f"{ag['win_rate']:.0%}", ""),
+                 (t("tr.k_pf"), "∞" if pf_ == float("inf") else f"{pf_:.2f}", "")])
+        kp_html([(t("tr.k_n"), f"{ag['trades']}", ""),
+                 (t("tr.k_avg"), f"{ag['avg_r']:+.2f}R", "pos" if ag["avg_r"] >= 0 else "neg"),
+                 (t("tr.k_avg_trade"), f"{ag['avg_trade_pct']:+.1f}%", "pos" if ag["avg_trade_pct"] >= 0 else "neg"),
+                 (t("tr.k_worst_ret"), f"{ag['worst_return']:+.1%}", "neg" if ag["worst_return"] < 0 else ""),
+                 (t("tr.k_days"), f"{ag['avg_days']:.0f}", ""), ("", "", "")])
+    else:
+        st.caption(t("tr.no_ended"))
+
+    # ---------------------------------------------------------------- classifica
+    st.html(ui.section(t("tr.leaderboard")))
+    rows = []
+    for s_ in items:
+        if setup_f is not None and s_["setup"] != setup_f:
             continue
-        new.append({**tr, "setup": ep.get("setup") or t("tr.any"), "symbol": ep["symbol"], "name": ep.get("name", ""),
-                    "case_date": ep["dates"][ep["start"]], "entry_date": ep["dates"][ep["start"] + tr["entry_bar"]],
-                    "exit_date": ep["dates"][min(len(ep["dates"]) - 1, ep["start"] + tr["exit_bar"])],
-                    "logged_at": pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds")})
-    if new:
-        STORE.write_text(JOURNAL, json.dumps(jr + new), "Training: trade nel diario")
-    return len(new)
+        x = sessions.stats(s_)
+        rows.append({"id": s_["id"], "name": (s_.get("name") or sessions.default_name(s_)) +
+                     (" · " + t("tr.in_progress") if s_.get("status") == "active" else ""),
+                     "setup": s_["setup"], "date": str(s_.get("started_at", ""))[:10], "trades": x["n"],
+                     "ret": x["return"] * 100, "bal": x["balance"], "win": x["win_rate"] * 100,
+                     "dd": x["max_dd"] * 100, "avg_r": x["avg_r"]})
+    if rows:
+        lb = pd.DataFrame(rows).sort_values("ret", ascending=False).reset_index(drop=True)
+        lb.insert(0, "#", range(1, len(lb) + 1))
+        show = lb.drop(columns="id").rename(columns={
+            "name": t("tr.c_session"), "setup": "Setup", "date": t("tr.c_date"), "trades": t("tr.k_n"),
+            "ret": t("tr.k_return"), "bal": t("tr.k_balance"), "win": t("tr.k_win"), "dd": t("tr.k_dd"), "avg_r": t("tr.k_avg")})
+        i = pick_row(show, "tbl_board", {
+            t("tr.k_return"): st.column_config.NumberColumn(format="%+.1f%%"),
+            t("tr.k_balance"): st.column_config.NumberColumn(format="$%,.0f"),
+            t("tr.k_win"): st.column_config.NumberColumn(format="%.0f%%"),
+            t("tr.k_dd"): st.column_config.NumberColumn(format="%.1f%%"),
+            t("tr.k_avg"): st.column_config.NumberColumn(format="%+.2f")})
+        if i is not None:
+            pick_id = lb.iloc[i]["id"]
+        else:      # sessione appena conclusa, oppure quella scelta prima (resta aperta mentre si rivedono i trade)
+            pick_id = st.session_state.pop("tr_board_pick", None) or st.session_state.get("tr_board_sel")
+        st.session_state["tr_board_sel"] = pick_id
+        st.caption(t("tr.board_hint"))
+        if pick_id:
+            s_ = sessions.get(items, pick_id)
+            if s_:
+                session_detail(items, s_)
+
+    # ---------------------------------------------------------------- migliori trade
+    best = sessions.best_trades(items, setup_f, 10)
+    if best:
+        st.html(ui.section(t("tr.best_trades")))
+        trade_table(best, "best", {"session": "tr.c_session"})
+
+
+def equity_chart(curve: list[float]) -> None:
+    """Curva del conto trade dopo trade (asse dei dollari attorno ai valori, non da zero)."""
+    import altair as alt
+    df = pd.DataFrame({"trade": range(len(curve)), "balance": curve})
+    lo, hi = min(curve), max(curve)
+    pad = max((hi - lo) * 0.15, hi * 0.01)
+    base = alt.Chart(df).encode(
+        x=alt.X("trade:Q", title=t("tr.k_n"), axis=alt.Axis(tickMinStep=1, format="d", labelColor="#e2e8f0", titleColor="#e2e8f0", gridColor="#152033")),
+        y=alt.Y("balance:Q", title=t("tr.k_balance"), scale=alt.Scale(domain=[lo - pad, hi + pad], zero=False),
+                axis=alt.Axis(format="$,.0f", labelColor="#e2e8f0", titleColor="#e2e8f0", gridColor="#152033")))
+    line = base.mark_line(color="#14b8a6", strokeWidth=2) + base.mark_circle(color="#2dd4bf", size=36)
+    rule = alt.Chart(pd.DataFrame({"y": [curve[0]]})).mark_rule(color="#e2e8f0", strokeDash=[4, 4], opacity=.5).encode(y="y:Q")
+    st.altair_chart((line + rule).properties(height=220).configure_view(strokeWidth=0)
+                    .configure(background="transparent"), width="stretch")
+
+
+def session_detail(items: list[dict], s_: dict) -> None:
+    x = sessions.stats(s_)
+    st.html(ui.section(t("tr.detail", n=s_.get("name") or sessions.default_name(s_))))
+    if s_.get("note"):
+        st.caption(s_["note"])
+    pf_ = x["profit_factor"]
+    kp_html([(t("tr.k_balance"), f"${x['balance']:,.0f}", ""),
+             (t("tr.k_return"), f"{x['return']:+.1%}", "pos" if x["return"] >= 0 else "neg"),
+             (t("tr.k_n"), f"{x['n']}", ""), (t("tr.k_win"), f"{x['win_rate']:.0%}", ""),
+             (t("tr.k_dd"), f"{x['max_dd']:.1%}", "neg" if x["max_dd"] < 0 else ""),
+             (t("tr.k_pf"), "∞" if pf_ == float("inf") else f"{pf_:.2f}", "")])
+    curve = sessions.equity(s_)
+    if len(curve) > 1:
+        equity_chart(curve)
+    trade_table(s_["trades"][::-1], "det_" + s_["id"])
+    if s_.get("status") == "ended":
+        with st.popover(t("tr.delete_session")):
+            st.write(t("tr.delete_session_q"))
+            if st.button(t("tr.reset_ok"), type="primary", key=f"tr_del_{s_['id']}"):
+                items.remove(s_)
+                save_sessions(items, "Training: sessione eliminata")
+                st.rerun()
 
 
 with tab_train:
@@ -1277,130 +1448,112 @@ with tab_train:
                 st.rerun()
     else:
         hmeta = arch.meta()
-        modes = [None] + [s_["name"] for s_ in cfg["setups"]]
-        c1, c2, c3 = st.columns([2.2, 2.2, 1], vertical_alignment="bottom")
-        mode = c1.selectbox(t("tr.mode"), modes, key="tr_mode",
-                            format_func=lambda m: t("tr.any") if m is None else m)
         y_max = pd.Timestamp(hmeta.get("built_at") or pd.Timestamp.now()).year
-        years = c2.slider(t("tr.years"), 1999, y_max, (1999, y_max), key="tr_years")
-        new_click = c3.button(t("tr.new"), type="primary", width="stretch", key="tr_new_btn")
-        light = {}
-        if mode is None:
-            l1, l2, _ = st.columns([1, 1, 2.2])
-            light["min_price"] = l1.number_input(t("tr.min_price"), 0.0, 1000.0, 5.0, 1.0, key="tr_minp")
-            light["min_dollar_volume"] = l2.number_input(t("tr.min_dvol"), 0.0, 1000.0, 5.0, 1.0, key="tr_mindv") * 1e6
-        light["years"] = years
-
-        ev = None
-        ep = st.session_state.get("tr_episode")
-        key_mode = (mode or "_any", years, json.dumps(light, sort_keys=True))
-        # un grafico nuovo solo se richiesto (o cambiando setup/filtri dopo aver iniziato): così la scheda
-        # non lavora per chi non la usa
-        want_new = new_click or (ep is not None and st.session_state.get("tr_key") != key_mode)
-        if ep is None and not want_new:
-            st.info(t("tr.start_hint"))
-        holder = st.empty()
-        if want_new:
-            rng = np.random.default_rng()
-            with holder.container():
-                with st.spinner(t("tr.searching")):
-                    if mode is None:
-                        ep_new = training.pick_light(arch, light, rng, avoid=(ep or {}).get("symbol"))
-                    else:
-                        stp = setups_by_name[mode]
-                        pk = "tr_pool_" + json.dumps([stp.get("filters"), stp.get("conditions"), years], sort_keys=True, default=str)
-                        pool = st.session_state.setdefault(pk, [])
-                        seen = st.session_state.setdefault(pk + "_seen", set())
-                        ep_new = training.pick_setup(arch, stp, rng, pool, seen, years=years,
-                                                     avoid=(ep or {}).get("symbol"))
-            holder.empty()
-            st.session_state["tr_key"] = key_mode
-            if ep_new is None:
-                st.warning(t("tr.not_found"))
-            else:
-                st.session_state["tr_episode"] = ep = ep_new
-                st.session_state["tr_n"] = st.session_state.get("tr_n", 0) + 1
-        if ep:
-            ev = chart_widget.trainer_chart(ep, title=t("tr.chart_n", n=st.session_state.get("tr_n", 1)), key="trainer",
-                                            save_status=st.session_state.get("tr_save_status"))
-            if ev and ev.get("nonce") != st.session_state.get("tr_nonce") and ev.get("episode") == ep["id"]:
-                st.session_state["tr_nonce"] = ev.get("nonce")
-                log_trades(ep, ev.get("trades") or [])
-                if ev.get("action") == "save":
-                    save_training_chart(ep, ev, "tr_save_status")
-                if ev.get("action") == "new":
+        SESS = load_sessions()
+        if st.session_state.pop("tr_view_next", None):        # a fine sessione si passa alla classifica
+            st.session_state["tr_view"] = "board"
+        view_mode = st.segmented_control(t("tr.view"), ["session", "board"], default="session", required=True,
+                                         key="tr_view", label_visibility="collapsed",
+                                         format_func=lambda v: t("tr.v_" + v))
+        if view_mode == "session":
+            act = sessions.active(SESS)
+            if act is None:
+                # ---------------------------------------------------- nuova sessione
+                st.html(ui.section(t("tr.new_session")))
+                modes = [None] + [s_["name"] for s_ in cfg["setups"]]
+                c1, c2 = st.columns([2.2, 2.2], vertical_alignment="bottom")
+                mode = c1.selectbox(t("tr.mode"), modes, key="tr_mode", format_func=lambda m: t("tr.any") if m is None else m)
+                years = c2.slider(t("tr.years"), 1999, y_max, (1999, y_max), key="tr_years")
+                light = {}
+                if mode is None:
+                    l1, l2, _ = st.columns([1, 1, 2.2])
+                    light["min_price"] = l1.number_input(t("tr.min_price"), 0.0, 1000.0, 5.0, 1.0, key="tr_minp")
+                    light["min_dollar_volume"] = l2.number_input(t("tr.min_dvol"), 0.0, 1000.0, 5.0, 1.0, key="tr_mindv") * 1e6
+                n1, n2 = st.columns([3.2, 1.2], vertical_alignment="bottom")
+                sname = n1.text_input(t("tr.session_name"), key="tr_sname", placeholder=t("tr.session_name_ph"))
+                if n2.button(t("tr.start_session"), type="primary", width="stretch", key="tr_start"):
+                    snew = sessions.start(SESS, mode or t("tr.any"), light, years, sname)
+                    snew["setup_def"] = copy.deepcopy(setups_by_name[mode]) if mode else None
+                    save_sessions(SESS, "Training: nuova sessione")
                     st.session_state.pop("tr_episode", None)
                     st.rerun()
+                st.caption(t("tr.session_help"))
+            else:
+                # ---------------------------------------------------- sessione in corso
+                stt = sessions.stats(act)
+                head = (f'<div class="tr-sess"><div><span>{html.escape(t("tr.session"))}</span>'
+                        f'<b>{html.escape(act.get("name") or act["setup"])}</b>'
+                        f'<small>{html.escape(act["setup"])} · {html.escape(" – ".join(map(str, act.get("years") or [])))}</small></div>')
+                st.html(head + "</div>")
+                kp_html([(t("tr.k_balance"), f"${stt['balance']:,.0f}", ""),
+                         (t("tr.k_return"), f"{stt['return']:+.1%}", "pos" if stt["return"] >= 0 else "neg"),
+                         (t("tr.k_n"), f"{stt['n']}", ""),
+                         (t("tr.k_win"), f"{stt['win_rate']:.0%}", ""),
+                         (t("tr.k_avg"), f"{stt['avg_r']:+.2f}R", "pos" if stt["avg_r"] >= 0 else "neg"),
+                         (t("tr.k_dd"), f"{stt['max_dd']:.1%}", "neg" if stt["max_dd"] < 0 else "")])
+                b1, b2, _ = st.columns([1.2, 1.2, 4])
+                new_click = b1.button(t("tr.new"), type="primary", width="stretch", key="tr_new_btn")
+                with b2.popover(t("tr.end_session"), width="stretch"):
+                    en = st.text_input(t("tr.session_name"), act.get("name") or sessions.default_name(act), key="tr_end_name")
+                    note = st.text_area(t("tr.session_note"), key="tr_end_note", height=90)
+                    if st.button(t("tr.end_confirm"), type="primary", key="tr_end_ok"):
+                        sessions.end(act, en, note)
+                        save_sessions(SESS, "Training: sessione conclusa")
+                        st.session_state.pop("tr_episode", None)
+                        st.session_state["tr_view_next"] = True
+                        st.session_state["tr_board_pick"] = act["id"]
+                        st.rerun()
 
-        # ---------------------------------------------------------------- diario
-        jr = load_journal()
-        st.html(ui.section(t("tr.journal")))
-        if not jr:
-            st.caption(t("tr.journal_empty"))
+                ep = st.session_state.get("tr_episode")
+                if ep is not None and ep.get("session") != act["id"]:
+                    ep = None
+                if ep is None and not new_click:
+                    st.info(t("tr.start_hint"))
+                if new_click:
+                    rng = np.random.default_rng()
+                    holder = st.empty()
+                    with holder.container():
+                        with st.spinner(t("tr.searching")):
+                            yrs = tuple(act.get("years") or (1999, y_max))
+                            stp = act.get("setup_def") or setups_by_name.get(act["setup"])
+                            if stp is None:
+                                ep_new = training.pick_light(arch, {**(act.get("filters") or {}), "years": yrs}, rng,
+                                                             avoid=(ep or {}).get("symbol"))
+                            else:
+                                pk = "tr_pool_" + json.dumps([stp.get("filters"), stp.get("conditions"), yrs], sort_keys=True, default=str)
+                                pool = st.session_state.setdefault(pk, [])
+                                seen = st.session_state.setdefault(pk + "_seen", set())
+                                ep_new = training.pick_setup(arch, stp, rng, pool, seen, years=yrs, avoid=(ep or {}).get("symbol"))
+                    holder.empty()
+                    if ep_new is None:
+                        st.warning(t("tr.not_found"))
+                    else:
+                        ep_new["session"] = act["id"]
+                        ep_new["balance0"] = sessions.balance(act)
+                        ep_new["setup"] = act["setup"]
+                        st.session_state["tr_episode"] = ep = ep_new
+                        st.session_state["tr_n"] = len({x.get("episode") for x in act["trades"]}) + 1
+                if ep:
+                    ev = chart_widget.trainer_chart(ep, title=t("tr.chart_n", n=st.session_state.get("tr_n", 1)), key="trainer",
+                                                    save_status=st.session_state.get("tr_save_status"),
+                                                    balance=ep.get("balance0", sessions.balance(act)))
+                    if ev and ev.get("nonce") != st.session_state.get("tr_nonce") and ev.get("episode") == ep["id"]:
+                        st.session_state["tr_nonce"] = ev.get("nonce")
+                        added = sessions.add_trades(act, ep, ev.get("trades") or [])
+                        if added:
+                            save_sessions(SESS, "Training: trade")
+                        if ev.get("action") == "save":
+                            save_training_chart(ep, ev, "tr_save_status")
+                        if ev.get("action") == "new":
+                            st.session_state.pop("tr_episode", None)
+                            st.rerun()
+                        if added:
+                            st.rerun()          # aggiorna saldo e statistiche della sessione qui sopra
+                if act["trades"]:
+                    st.html(ui.section(t("tr.session_trades")))
+                    trade_table(act["trades"][::-1], "cur")
         else:
-            jdf = pd.DataFrame(jr)
-            setups_j = ["__all__"] + sorted(jdf["setup"].dropna().unique().tolist())
-            f1, f2 = st.columns([2, 5], vertical_alignment="bottom")
-            sel = f1.selectbox(t("tr.filter"), setups_j, key="tr_jfilter",
-                               format_func=lambda x: t("tr.all") if x == "__all__" else x)
-            view = jdf if sel == "__all__" else jdf[jdf["setup"] == sel]
-            stt = training.stats(view.to_dict("records"))
-            kp = [(t("tr.k_n"), f"{stt['n']}", ""),
-                  (t("tr.k_win"), f"{stt['win_rate']:.0%}", ""),
-                  (t("tr.k_avg"), f"{stt['avg_r']:+.2f}R", "pos" if stt["avg_r"] >= 0 else "neg"),
-                  (t("tr.k_tot"), f"{stt['total_r']:+.1f}R", "pos" if stt["total_r"] >= 0 else "neg"),
-                  (t("tr.k_wl"), f"{stt['avg_win']:+.2f}R / {stt['avg_loss']:+.2f}R", ""),
-                  (t("tr.k_days"), f"{stt['avg_days']:.0f}", "")]
-            st.html('<div class="tr-kpis">' + "".join(
-                f'<div><span>{html.escape(a)}</span><b class="{c}">{html.escape(b)}</b></div>' for a, b, c in kp) + "</div>")
-            if len(view) > 1:
-                curve = view["r"].astype(float).cumsum().reset_index(drop=True)
-                st.line_chart(curve.rename(t("tr.curve")), height=180, color="#14b8a6")
-            show = view.iloc[::-1].head(100)
-            cols_j = ["exit_date", "symbol", "setup", "side", "order_type", "entry", "exit", "r", "pct", "days", "reason",
-                      "mfe_r", "mae_r", "case_date"]
-            show = show[[c for c in cols_j if c in show.columns]].rename(columns={
-                "exit_date": t("tr.c_exit_date"), "symbol": "Ticker", "setup": "Setup", "side": t("tr.c_side"),
-                "order_type": t("tr.c_type"), "entry": t("tr.c_entry"), "exit": t("tr.c_exit"), "r": "R",
-                "pct": "%", "days": t("tr.c_days"), "reason": t("tr.c_reason"), "mfe_r": "MFE (R)", "mae_r": "MAE (R)",
-                "case_date": t("tr.c_case")})
-            sel_ev = st.dataframe(show, hide_index=True, width="stretch", on_select="rerun", selection_mode="single-cell",
-                         key="tr_journal_tbl",
-                         column_config={"R": st.column_config.NumberColumn(format="%+.2f"),
-                                        "%": st.column_config.NumberColumn(format="%+.1f"),
-                                        t("tr.c_entry"): st.column_config.NumberColumn(format="%.2f"),
-                                        t("tr.c_exit"): st.column_config.NumberColumn(format="%.2f"),
-                                        "MFE (R)": st.column_config.NumberColumn(format="%.2f"),
-                                        "MAE (R)": st.column_config.NumberColumn(format="%.2f")})
-            st.caption(t("tr.prices_note") + " " + t("tr.journal_hint"))
-            sel_ = getattr(sel_ev, "selection", None) if sel_ev else None
-            cells_ = (sel_.get("cells", []) if isinstance(sel_, dict) else getattr(sel_, "cells", [])) if sel_ else []
-            picked = [int(c[0]) for c in cells_]
-            if picked:
-                row = view.iloc[::-1].head(100).iloc[picked[0]]
-                ep_id = str(row["id"]).rsplit("-", 1)[0]
-                rv = st.session_state.get("tr_review")
-                if not rv or rv.get("ep_id") != ep_id:
-                    rv_ep = training.review_episode(arch, row["symbol"], row["case_date"], row.get("setup", ""))
-                    rv = {"ep_id": ep_id, "ep": rv_ep}
-                    st.session_state["tr_review"] = rv
-                if rv["ep"] is None:
-                    st.warning(t("tr.review_missing"))
-                else:
-                    rv_ep = rv["ep"]
-                    rv_trades = [r for r in jr if str(r.get("id", "")).startswith(ep_id + "-")]
-                    st.html(ui.section(t("tr.review_title", sym=row["symbol"], d=row["case_date"])))
-                    ev2 = chart_widget.trainer_chart(rv_ep, title=t("tr.review"), key="trainer_review",
-                                                     review={"trades": rv_trades},
-                                                     save_status=st.session_state.get("tr_rsave_status"))
-                    if ev2 and ev2.get("action") == "save" and ev2.get("nonce") != st.session_state.get("tr_rnonce"):
-                        st.session_state["tr_rnonce"] = ev2.get("nonce")
-                        save_training_chart(rv_ep, {**ev2, "trades": rv_trades}, "tr_rsave_status")
-            with st.popover(t("tr.reset")):
-                st.write(t("tr.reset_q"))
-                if st.button(t("tr.reset_ok"), type="primary", key="tr_reset_ok"):
-                    STORE.write_text(JOURNAL, "[]", "Training: diario azzerato")
-                    st.rerun()
+            board(SESS)
         st.caption(t("tr.archive_info", n=hmeta.get("n_symbols", 0), ts=fmt_ts(hmeta.get("built_at", ""))))
 
 

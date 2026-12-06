@@ -150,6 +150,11 @@ input::placeholder, textarea::placeholder {{ color: #cbd5e1 !important; opacity:
 [data-testid="stExpander"] summary:has([data-testid="stExpanderIconSpinner"]) > span {{
   animation: pb-pulse-text 1.6s ease-in-out infinite; transform-origin: left center; }}
 [data-testid="stExpander"] summary:has([data-testid="stExpanderIconSpinner"]) p {{ font-weight: 600; font-size: .95rem; }}
+.tr-sess {{ display: flex; align-items: center; gap: 12px; margin: 4px 0 8px; }}
+.tr-sess span {{ display: block; font-size: .72rem; letter-spacing: .12em; text-transform: uppercase; color: #2dd4bf; font-weight: 700; }}
+.tr-sess b {{ font-size: 1.2rem; color: {TEXT}; margin-right: 10px; }}
+.tr-sess small {{ color: {TEXT}; opacity: .85; }}
+.tr-kpis > div:empty, .tr-kpis > div:has(> span:empty) {{ visibility: hidden; }}
 .tr-kpis {{ display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 4px 0 10px; }}
 .tr-kpis > div {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 8px; padding: 10px 12px; }}
 .tr-kpis span {{ display: block; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: {TEXT}; }}
