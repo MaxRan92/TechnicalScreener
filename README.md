@@ -198,3 +198,11 @@ Training tab, admin only); it then refreshes on the 2nd of every month. The firs
 Locally: `python build_history.py` (writes `data_cache/history`).
 
 Only stocks listed today are included (delisted companies are missing): results are somewhat optimistic.
+
+
+## Full price history in every chart
+
+All charts (Scanner, Search, Watchlist, Saved charts) load the full daily history of the ticker being viewed,
+back to 1999 or the listing date: from the training archive if the ticker is in it, otherwise from Yahoo (cached
+for 6 hours). They open on the last ~3 years (daily), ~5 years (weekly) or everything (monthly); scroll left or
+zoom out to see the rest. The scanner keeps using the last 6 years only, so memory use doesn't change.

@@ -1,0 +1,46 @@
+name: Archivio storico (Training)
+
+on:
+  workflow_dispatch: {}       # avvio manuale (anche dal pulsante della scheda Training)
+  schedule:
+    - cron: "17 3 2 * *"      # il 2 di ogni mese alle 03:17 UTC: aggiunge i mesi nuovi e i titoli nuovi
+
+permissions:
+  contents: write             # per pubblicare i file nella release "history"
+
+concurrency:
+  group: build-history
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dati degli utenti (setup e watchlist)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: userdata
+          path: userdata
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install pandas numpy yfinance requests pyyaml pyarrow matplotlib
+
+      - name: Scarica lo storico dal 1999 e crea l'archivio
+        run: python build_history.py --userdata userdata --out history_export
+
+      - name: Pubblica i file nella release "history"
+        if: hashFiles('history_export/meta.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view history >/dev/null 2>&1 || \
+            gh release create history --title "Archivio storico (Training)" --notes "Prezzi giornalieri dal 1999, aggiornati una volta al mese."
+          gh release upload history history_export/* --clobber

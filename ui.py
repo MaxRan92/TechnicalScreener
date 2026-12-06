@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import html
+import re
 
 import pandas as pd
 
@@ -18,6 +19,30 @@ CSS = f"""
 /* layout */
 .block-container {{ padding-top: 1.4rem; padding-bottom: 2rem; max-width: 1500px; }}
 header[data-testid="stHeader"] {{ background: transparent; }}
+/* setup library */
+.lib-tile {{ display: flex; flex-direction: column; gap: 10px; }}
+.lib-thumb {{ background: {BG}; border: 1px solid #1a2436; border-radius: 8px; padding: 8px; }}
+.lib-name {{ font-size: 15px; font-weight: 700; color: #ffffff; }}
+.lib-desc {{ font-size: 12.5px; line-height: 1.45; color: {TEXT}; min-height: 54px; }}
+.lib-tags {{ display: flex; gap: 6px; flex-wrap: wrap; }}
+.lib-tag {{ font-size: 11px; font-weight: 600; color: {TEXT}; border: 1px solid {BORDER}; border-radius: 999px; padding: 2px 9px; }}
+.lib-stats {{ font-size: 12px; color: {TEXT}; border-top: 1px solid #1a2436; padding-top: 8px; }}
+.lib-stats b {{ color: #facc15; }}
+.lib-specs {{ display: grid; grid-template-columns: 1fr 1fr; gap: 18px 26px; }}
+.lib-gt {{ font-size: 11px; letter-spacing: .12em; text-transform: uppercase; font-weight: 700; color: {TEAL}; margin-bottom: 4px; }}
+.lib-kv {{ display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; border-bottom: 1px solid #1a2436; font-size: 13px; color: {TEXT}; }}
+.lib-kv b {{ color: #ffffff; font-weight: 600; text-align: right; }}
+.lib-title {{ font-size: 22px; font-weight: 700; color: #ffffff; }}
+.lib-sub {{ font-size: 13.5px; line-height: 1.5; color: {TEXT}; max-width: 780px; margin-top: 4px; }}
+.lib-note {{ font-size: 12px; color: {TEXT}; margin-top: 6px; }}
+.lib-new {{ display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 196px;
+  text-align: center; }}
+.lib-new .lib-name {{ font-size: 16px; }}
+.st-key-lib_panel {{ background: #0f1729; border: 1px solid {BORDER}; border-radius: 12px; padding: 18px; }}
+.st-key-tile_open {{ border-color: #14b8a6 !important; background: rgba(20,184,166,.08); }}
+.st-key-tile_new {{ border-style: dashed !important; border-color: #2a3a55 !important; }}
+.st-key-setup_detail {{ border-color: #14b8a6 !important; background: {PANEL}; }}
+.acct {{ text-align: right; font-size: .8rem; color: {TEXT}; }}
 /* riga dei comandi dello scanner */
 .ctl-label {{ font-size: .875rem; color: {TEXT}; line-height: 1.25rem; height: 1.25rem; margin-bottom: .3rem;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }}
@@ -89,6 +114,48 @@ input::placeholder, textarea::placeholder {{ color: #cbd5e1 !important; opacity:
 [data-testid="stCaptionContainer"] {{ color: {MUTED}; }}
 /* card dei grafici salvati */
 [data-testid="stVerticalBlockBorderWrapper"] {{ background: {PANEL}; }}
+/* indicatore di caricamento in alto a destra: cerchio che gira al posto dell'omino che corre */
+[data-testid="stStatusWidgetRunningManIcon"] {{ display: none !important; }}
+[data-testid="stStatusWidgetRunningIcon"] {{ display: flex; align-items: center; justify-content: center;
+    width: 1.6rem; height: 1.6rem; }}
+[data-testid="stStatusWidgetRunningIcon"]::before {{ content: ""; width: 18px; height: 18px; border-radius: 50%;
+    border: 2.5px solid rgba(45, 212, 191, .25); border-top-color: #2dd4bf; animation: pb-spin .8s linear infinite; }}
+@keyframes pb-spin {{ to {{ transform: rotate(360deg); }} }}
+/* attese (caricamento prezzi, esecuzione setup, aggiornamento database): riquadro verde che pulsa */
+@keyframes pb-pulse {{
+  0%, 100% {{ transform: scale(1); box-shadow: 0 0 0 0 rgba(20, 184, 166, 0); }}
+  50% {{ transform: scale(1.04); box-shadow: 0 0 22px 3px rgba(20, 184, 166, .35); }}
+}}
+@keyframes pb-glow {{
+  0%, 100% {{ box-shadow: 0 0 0 0 rgba(20, 184, 166, 0); }}
+  50% {{ box-shadow: 0 0 22px 3px rgba(20, 184, 166, .35); }}
+}}
+[data-testid="stSpinner"] > div, .pb-loading {{
+  display: inline-flex !important; align-items: center; gap: 12px; padding: 11px 20px; margin: 6px 0 4px;
+  border: 1.5px solid #14b8a6; border-radius: 10px; background: rgba(20, 184, 166, .12);
+  animation: pb-pulse 1.6s ease-in-out infinite; transform-origin: left center; }}
+[data-testid="stSpinner"] > div > div, [data-testid="stSpinner"] [role="status"] {{ display: flex; align-items: center; }}
+[data-testid="stSpinner"] > div > span {{ display: flex; align-items: center; }}
+[data-testid="stSpinner"] p {{ line-height: 1.2; }}
+[data-testid="stSpinner"] [data-testid="stMarkdownContainer"] {{ margin-bottom: 0 !important; }}
+[data-testid="stSpinner"] p, .pb-loading span {{ color: {TEXT} !important; font-weight: 600; font-size: .95rem; margin: 0; }}
+[data-testid="stSpinnerIcon"], [data-testid="stExpanderIconSpinner"], .pb-loading i {{
+  border-color: rgba(45, 212, 191, .25) !important; border-top-color: #2dd4bf !important; }}
+.pb-loading i {{ display: inline-block; width: 18px; height: 18px; border-radius: 50%; border: 2.5px solid;
+  animation: pb-spin .8s linear infinite; flex: none; }}
+.pb-loading small {{ color: {TEXT}; opacity: .85; font-weight: 400; font-size: .8rem; margin-left: 4px; }}
+/* aggiornamento in corso (riquadro di stato): bordo verde che pulsa, titolo che si ingrandisce */
+[data-testid="stExpander"]:has(summary [data-testid="stExpanderIconSpinner"]) details {{
+  border: 1.5px solid #14b8a6 !important; background: rgba(20, 184, 166, .08); animation: pb-glow 1.6s ease-in-out infinite; }}
+[data-testid="stExpander"] summary:has([data-testid="stExpanderIconSpinner"]) > span {{
+  animation: pb-pulse-text 1.6s ease-in-out infinite; transform-origin: left center; }}
+[data-testid="stExpander"] summary:has([data-testid="stExpanderIconSpinner"]) p {{ font-weight: 600; font-size: .95rem; }}
+.tr-kpis {{ display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin: 4px 0 10px; }}
+.tr-kpis > div {{ background: {PANEL}; border: 1px solid {BORDER}; border-radius: 8px; padding: 10px 12px; }}
+.tr-kpis span {{ display: block; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: {TEXT}; }}
+.tr-kpis b {{ display: block; font-size: 1.15rem; margin-top: 4px; color: {TEXT}; white-space: nowrap; }}
+.tr-kpis b.pos {{ color: #22c55e; }} .tr-kpis b.neg {{ color: #ef4444; }}
+@keyframes pb-pulse-text {{ 0%, 100% {{ transform: scale(1); }} 50% {{ transform: scale(1.05); }} }}
 </style>
 """
 
@@ -262,17 +329,50 @@ COLUMNS = {  # colonna interna -> (intestazione inglese, intestazione italiana, 
     "channel_width": ("Channel width", "Ampiezza canale", "{:.0%}"),
     "channel_pos": ("Channel position", "Posizione canale", "{:.2f}"),
     "vol_ratio": ("Volume / avg.", "Volume / media", "{:.1f}x"),
+    "rs_rating": ("RS rating", "RS rating", "{:.0f}"),
+    "rsi": ("RSI", "RSI", "{:.0f}"),
+    "rsiw": ("RSI (wk)", "RSI (sett.)", "{:.0f}"),
+    "atr_ratio": ("ATR short/long", "ATR breve/lungo", "{:.2f}"),
+    "tight_range": ("Recent range", "Range recente", "{:.1%}"),
+    "gap_pct": ("Gap", "Gap", "{:+.1%}"),
+    "gap_days_ago": ("Gap (days ago)", "Gap (giorni fa)", "{:.0f}"),
+    "pole_gain": ("Pole", "Asta", "{:+.0%}"),
+    "flag_days": ("Flag (days)", "Bandiera (giorni)", "{:.0f}"),
+    "flag_depth": ("Flag depth", "Profondità bandiera", "{:.1%}"),
     "market_cap": ("Market cap", "Market cap", "big"),
     "avg_volume": ("Avg. vol. 20d", "Vol. medio 20g", "big"),
     "sector": ("Sector", "Settore", None),
     "note": ("Note", "Nota", None),
     "added": ("Added on", "Aggiunto il", None),
 }
-SIGNED = {"chg_1d", "chg_since_added", "upside_to_target"}
+SIGNED = {"chg_1d", "chg_since_added", "upside_to_target", "gap_pct"}
+
+
+def colspec(col: str):
+    """Colonne fisse più quelle che dipendono dai parametri (es. dist_ma50, perf_63d, dist_ma30w)."""
+    if col in COLUMNS:
+        return COLUMNS[col]
+    m = re.fullmatch(r"dist_ma(\d+)(w?)", col)
+    if m:
+        lab = f"MA{m.group(1)}" + (" wk" if m.group(2) else "")
+        return (f"Dist. {lab}", f"Dist. {lab}", "{:+.1%}")
+    m = re.fullmatch(r"perf_(\d+)([dw])", col)
+    if m:
+        return (f"Perf. {m.group(1)}{m.group(2)}", f"Perf. {m.group(1)}{'g' if m.group(2) == 'd' else 's'}", "{:+.0%}")
+    return None
+
+
+def _ordered_cols(df: pd.DataFrame) -> list[str]:
+    fixed = [c for c in COLUMNS if c in df.columns]
+    dyn = [c for c in df.columns if c not in COLUMNS and colspec(c)]
+    if dyn and "market_cap" in fixed:           # le colonne dinamiche prima di market cap
+        i = fixed.index("market_cap")
+        return fixed[:i] + dyn + fixed[i:]
+    return fixed + dyn
 
 
 def col_title(col: str) -> str:
-    en, it, _ = COLUMNS[col]
+    en, it, _ = colspec(col)
     return it if get_lang() == "it" else en
 
 
@@ -313,22 +413,22 @@ def _date(x) -> str:
 def pretty(df: pd.DataFrame, highlight=None):
     """Rinomina e ordina le colonne, formatta numeri e date, colora +/-.
     highlight: righe (etichette dell'indice) da evidenziare in giallo scuro. Ritorna (df_mostrato, styler)."""
-    cols = [c for c in COLUMNS if c in df.columns]
+    cols = _ordered_cols(df)
     if "sector" in cols and df["sector"].fillna("").astype(str).str.strip().eq("").all():
         cols.remove("sector")
     if "note" in cols and df["note"].fillna("").astype(str).str.strip().eq("").all():
         cols.remove("note")
     view = df[cols].copy()
     for c in cols:
-        if COLUMNS[c][2] == "date":   # vere date: l'ordinamento cliccando l'intestazione resta cronologico
+        if colspec(c)[2] == "date":   # vere date: l'ordinamento cliccando l'intestazione resta cronologico
             view[c] = pd.to_datetime(view[c], errors="coerce")
-        elif COLUMNS[c][2]:  # colonne numeriche: None -> NaN (mostrato come "–")
+        elif colspec(c)[2]:  # colonne numeriche: None -> NaN (mostrato come "–")
             view[c] = pd.to_numeric(view[c], errors="coerce")
     title = {c: col_title(c) for c in cols}
     view = view.rename(columns=title)
     fmt = {}
     for c in cols:
-        f = COLUMNS[c][2]
+        f = colspec(c)[2]
         if f == "big":
             fmt[title[c]] = _big
         elif f == "date":
@@ -336,7 +436,7 @@ def pretty(df: pd.DataFrame, highlight=None):
         elif f:
             fmt[title[c]] = f
     styler = view.style.format(fmt, na_rep="–")
-    signed = [title[c] for c in cols if c in SIGNED]
+    signed = [title[c] for c in cols if c in SIGNED or c.startswith(("perf_", "dist_ma"))]
     if signed:
         styler = styler.map(_color, subset=signed)
     if "dist_to_res" in title:
@@ -347,3 +447,9 @@ def pretty(df: pd.DataFrame, highlight=None):
     if hl:
         styler = styler.apply(lambda r: [f"background-color: {NEW_BG}" if r.name in hl else ""] * len(r), axis=1)
     return view, styler
+
+
+def loading_box(text: str, sub: str = "") -> str:
+    """Riquadro verde che pulsa con un cerchio che gira (stesso stile delle attese di Streamlit)."""
+    extra = f"<small>{html.escape(sub)}</small>" if sub else ""
+    return f'<div class="pb-loading" role="status"><i></i><span>{html.escape(text)}{extra}</span></div>'

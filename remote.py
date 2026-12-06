@@ -16,9 +16,9 @@ def _h(token: str, accept: str = "application/vnd.github+json") -> dict:
     return {"Authorization": f"Bearer {token}", "Accept": accept, "X-GitHub-Api-Version": "2022-11-28"}
 
 
-def release_info(repo: str, token: str) -> dict | None:
-    """Asset della release dei prezzi: {nome: {"url", "updated_at", "size"}} oppure None se non esiste ancora."""
-    r = requests.get(f"{API}/repos/{repo}/releases/tags/{TAG}", headers=_h(token), timeout=20)
+def release_info(repo: str, token: str, tag: str = TAG) -> dict | None:
+    """Asset di una release: {nome: {"url", "updated_at", "size"}} oppure None se non esiste ancora."""
+    r = requests.get(f"{API}/repos/{repo}/releases/tags/{tag}", headers=_h(token), timeout=20)
     if r.status_code == 404:
         return None
     r.raise_for_status()
@@ -54,15 +54,37 @@ def remote_stamp(repo: str, token: str) -> str | None:
     return info["prices.parquet"]["updated_at"] if info and "prices.parquet" in info else None
 
 
-def dispatch_update(repo: str, token: str, ref: str = "main") -> None:
-    """Avvia subito il workflow di aggiornamento prezzi (pulsante dell'amministratore)."""
-    r = requests.post(f"{API}/repos/{repo}/actions/workflows/{WORKFLOW}/dispatches", headers=_h(token),
+def download_asset(repo: str, token: str, tag: str, name: str, dest: Path, info: dict | None = None) -> bool:
+    """Scarica un file di una release in `dest/name` se manca o è cambiato. Ritorna True se il file c'è."""
+    dest = Path(dest)
+    dest.mkdir(parents=True, exist_ok=True)
+    info = info if info is not None else release_info(repo, token, tag)
+    if not info or name not in info:
+        return False
+    stamp_file = dest / (name + ".stamp")
+    target = dest / name
+    if target.exists() and stamp_file.exists() and stamp_file.read_text() == info[name]["updated_at"]:
+        return True
+    with requests.get(info[name]["url"], headers=_h(token, "application/octet-stream"), stream=True, timeout=300) as r:
+        r.raise_for_status()
+        tmp = dest / (name + ".part")
+        with open(tmp, "wb") as fh:
+            for chunk in r.iter_content(1 << 20):
+                fh.write(chunk)
+        tmp.replace(target)
+    stamp_file.write_text(info[name]["updated_at"])
+    return True
+
+
+def dispatch_update(repo: str, token: str, ref: str = "main", workflow: str = WORKFLOW) -> None:
+    """Avvia subito un workflow (aggiornamento prezzi, archivio storico) dal pulsante dell'amministratore."""
+    r = requests.post(f"{API}/repos/{repo}/actions/workflows/{workflow}/dispatches", headers=_h(token),
                       json={"ref": ref}, timeout=20)
     r.raise_for_status()
 
 
-def last_run(repo: str, token: str) -> dict | None:
-    r = requests.get(f"{API}/repos/{repo}/actions/workflows/{WORKFLOW}/runs", headers=_h(token),
+def last_run(repo: str, token: str, workflow: str = WORKFLOW) -> dict | None:
+    r = requests.get(f"{API}/repos/{repo}/actions/workflows/{workflow}/runs", headers=_h(token),
                      params={"per_page": 1}, timeout=20)
     if r.status_code != 200:
         return None

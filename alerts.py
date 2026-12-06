@@ -86,17 +86,24 @@ def find_new(setup: dict, prices: dict, universe: pd.DataFrame | None = None, da
 
 # --------------------------------------------------------------------------- grafico (immagine)
 def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, weeks: int = 156) -> bytes:
-    """Candele settimanali (ultimi ~3 anni) con resistenza, supporto e target, tema scuro."""
+    """Candele settimanali (ultimi ~3 anni) con resistenza, supporto e target, più i pannelli di volume e
+    RSI (14, Wilder, con livelli 30/70) come nel grafico della dashboard. Tema scuro."""
     import matplotlib
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
 
-    w = ind.to_weekly(daily).tail(weeks)
-    fig, ax = plt.subplots(figsize=(10, 4.2), dpi=100)
+    from .setups import _rsi
+
+    wall = ind.to_weekly(daily)
+    rsi = _rsi(wall["Close"], 14).tail(weeks)
+    w = wall.tail(weeks)
+    fig, (ax, axv, axr) = plt.subplots(3, 1, figsize=(10, 6.2), dpi=100, sharex=True,
+                                       gridspec_kw={"height_ratios": [3.3, 0.9, 1.1], "hspace": 0.06})
     bg = "#0b1120"
     fig.patch.set_facecolor(bg)
-    ax.set_facecolor(bg)
+    for a_ in (ax, axv, axr):
+        a_.set_facecolor(bg)
     x = range(len(w))
     for i, (_, r) in zip(x, w.iterrows()):
         up = r.Close >= r.Open
@@ -116,17 +123,35 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
     ax.axhline(last, color="#e2e8f0", linestyle=":", linewidth=0.8)
     ax.set_xlim(-1, len(w) + 0.5)
     step = max(1, len(w) // 8)
-    ax.set_xticks(list(range(0, len(w), step)))
-    ax.set_xticklabels([w.index[i].strftime("%b %y") for i in range(0, len(w), step)])
-    ax.tick_params(colors="#e2e8f0", labelsize=8.5)
-    ax.yaxis.tick_right()
-    for s in ax.spines.values():
-        s.set_color("#1f2a3d")
-    ax.grid(color="#152033", linewidth=0.6)
+    # volume
+    cols = ["#26a69a" if c >= o else "#ef5350" for o, c in zip(w["Open"], w["Close"])]
+    axv.bar(list(x), w["Volume"].to_numpy(), width=0.7, color=cols, alpha=0.55)
+    axv.yaxis.set_major_formatter(matplotlib.ticker.FuncFormatter(
+        lambda v, _: f"{v / 1e9:.1f}B" if v >= 1e9 else (f"{v / 1e6:.0f}M" if v >= 1e6 else (f"{v / 1e3:.0f}K" if v > 0 else "0"))))
+    axv.set_ylim(0, float(w["Volume"].max()) * 1.15 or 1)
+    axv.text(0.005, 0.92, "Volume", transform=axv.transAxes, color="#e2e8f0", fontsize=8, va="top",
+             bbox={"facecolor": bg, "edgecolor": "none", "pad": 1.5})
+    # RSI
+    axr.plot(list(x), rsi.to_numpy(), color="#a78bfa", linewidth=1.3)
+    for lvl in (70, 30):
+        axr.axhline(lvl, color="#facc15", linestyle="--", linewidth=0.8)
+    axr.set_ylim(0, 100)
+    axr.set_yticks([30, 50, 70])
+    last_rsi = rsi.dropna().iloc[-1] if rsi.notna().any() else float("nan")
+    axr.text(0.005, 0.95, f"RSI 14  {last_rsi:.1f}", transform=axr.transAxes, color="#a78bfa", fontsize=8,
+             va="top", fontweight="bold", bbox={"facecolor": bg, "edgecolor": "none", "pad": 1.5})
+    axr.set_xticks(list(range(0, len(w), step)))
+    axr.set_xticklabels([w.index[i].strftime("%b %y") for i in range(0, len(w), step)])
+    for a_ in (ax, axv, axr):
+        a_.tick_params(colors="#e2e8f0", labelsize=8.5)
+        a_.yaxis.tick_right()
+        for s in a_.spines.values():
+            s.set_color("#1f2a3d")
+        a_.grid(color="#152033", linewidth=0.6)
     title = f"{symbol}  {name}" if name and name != symbol else symbol
     ax.set_title(f"{title}   ·   weekly   ·   last {last:,.2f}", color="#e2e8f0", fontsize=11, loc="left",
                  fontweight="bold")
-    fig.tight_layout()
+    fig.subplots_adjust(left=0.02, right=0.93, top=0.94, bottom=0.06)
     buf = io.BytesIO()
     fig.savefig(buf, format="png", facecolor=bg)
     plt.close(fig)
@@ -138,6 +163,20 @@ _COLS = [("symbol", "Ticker", None), ("name", "Name", None), ("close", "Close", 
          ("base_weeks", "Base (wks)", "{:.0f}"), ("resistance", "Resistance", "{:,.2f}"),
          ("dist_to_res", "Dist. to res.", "{:+.1%}"), ("target", "Target", "{:,.2f}"),
          ("upside_to_target", "Upside", "{:+.0%}"), ("market_cap", "Market cap", "big")]
+
+
+_SKIP = {"symbol", "name", "close", "market_cap", "signal_date", "date", "sector", "avg_volume",
+         "avg_dollar_volume", "base_since", "support", "sup_touches", "res_touches", "swings", "touches_up",
+         "touches_lo", "vol_dryup", "prior_advance", "channel_upper", "channel_lower", "high_52w"}
+
+
+def email_columns(new: pd.DataFrame) -> list[tuple]:
+    """Ticker, nome e chiusura, poi le metriche del setup (al massimo 6), poi market cap."""
+    if "base_weeks" in new.columns:
+        return _COLS
+    from .ui import _ordered_cols, colspec   # solo pandas e testi: niente Streamlit
+    metric = [c for c in _ordered_cols(new) if c not in _SKIP][:6]
+    return (_COLS[:3] + [(c, colspec(c)[0], colspec(c)[2]) for c in metric] + [_COLS[-1]])
 
 
 def _big(x) -> str:
@@ -173,12 +212,13 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
     subject = (f"PB Screener · {n} new signal{'s' if n != 1 else ''} · {setup_name} · {day_txt}" if n
                else f"PB Screener · no new signals · {setup_name} · {day_txt}")
     T, B, P = "#e2e8f0", "#1f2a3d", "#131c2e"
+    cols = email_columns(new)
     head = "".join(f'<th style="text-align:left;padding:8px 10px;border-bottom:1px solid {B};color:{T};'
-                   f'font-size:12px;font-weight:600">{h}</th>' for _, h, _ in _COLS)
+                   f'font-size:12px;font-weight:600">{h}</th>' for _, h, _ in cols)
     rows, images, charts = [], {}, []
     for i, r in new.iterrows():
         cells = []
-        for c, _, f in _COLS:
+        for c, _, f in cols:
             v = r.get(c) if c in new.columns else None
             color = T
             if c == "dist_to_res" and v is not None and pd.notna(v):

@@ -269,6 +269,82 @@ def intraday5_history(sym: str):
         return pd.DataFrame(), "", ""
 
 
+# Archivio storico lungo (dal 1999): Training e storico completo nei grafici
+HIST_DIR = ROOT / "data_cache" / ("history_remote" if CLOUD else "history")
+JOURNAL = "training/journal.json"
+HIST_WORKFLOW = "build-history.yml"
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
+def history_release() -> dict | None:
+    try:
+        return remote.release_info(GH_REPO, GH_TOKEN, "history")
+    except Exception:
+        return None
+
+
+@st.cache_resource(show_spinner=False, max_entries=1)
+def get_archive(stamp: str) -> history.Archive:
+    if CLOUD:
+        info = history_release() or {}
+        return history.Archive(HIST_DIR, fetch=lambda name: remote.download_asset(GH_REPO, GH_TOKEN, "history", name,
+                                                                                  HIST_DIR, info))
+    return history.Archive(HIST_DIR)
+
+
+def archive_stamp() -> str:
+    if CLOUD:
+        info = history_release() or {}
+        return (info.get("index.parquet") or {}).get("updated_at", "")
+    p = HIST_DIR / "meta.json"
+    return str(p.stat().st_mtime) if p.exists() else ""
+
+
+
+@st.cache_data(ttl=6 * 3600, max_entries=40, show_spinner=False)
+def _old_history(sym: str, stamp: str) -> pd.DataFrame | None:
+    """Storico dal 1999 di un titolo: dall'archivio se c'è, altrimenti da Yahoo (una volta ogni 6 ore)."""
+    arch = get_archive(stamp) if stamp else None
+    df = None
+    if arch is not None:
+        try:
+            if arch.available():
+                df = arch.load(sym)
+        except Exception:
+            df = None
+    if df is None or df.empty:
+        df = data.download_one(sym, "max")
+        if df is not None and len(df):
+            df.index = pd.to_datetime(df.index).tz_localize(None)
+            df = df[df.index >= pd.Timestamp(history.START)]
+    return df if df is not None and len(df) else None
+
+
+def full_history(daily: pd.DataFrame | None, sym: str) -> pd.DataFrame | None:
+    """Prezzi del database (recenti) preceduti dallo storico lungo. I prezzi rettificati per dividendi e
+    split possono differire tra le due fonti: la parte vecchia viene riscalata sulla seduta in comune."""
+    if daily is None or daily.empty:
+        return daily
+    try:
+        old = _old_history(sym, archive_stamp())
+    except Exception:
+        return daily
+    if old is None or old.empty or old.index[0] >= daily.index[0]:
+        return daily
+    common = old.index.intersection(daily.index)
+    if len(common) == 0:
+        return daily
+    d0 = common[0]
+    k = float(daily.at[d0, "Close"]) / float(old.at[d0, "Close"])
+    if not np.isfinite(k) or k <= 0:
+        return daily
+    older = old[old.index < daily.index[0]].copy()
+    for c in ("Open", "High", "Low", "Close"):
+        older[c] = older[c] * k
+    older["Volume"] = older["Volume"] / k
+    return pd.concat([older[daily.columns.intersection(older.columns)], daily]).sort_index()
+
+
 def live_chart(daily: pd.DataFrame | None, sym: str, name: str, ov, key: str, *, tf_default="W",
                setup_name: str = "", context: str | None = None, saved_drawings: list | None = None,
                saved_note: str = "", chart_id: str | None = None, before_chart=None) -> None:
@@ -280,6 +356,7 @@ def live_chart(daily: pd.DataFrame | None, sym: str, name: str, ov, key: str, *,
     context = id del grafico salvato aperto dalla galleria (con i suoi disegni)."""
     recent, tz, _ = intraday_recent(sym)
     live_at_start = data.is_live(recent, tz)
+    daily = full_history(daily, sym)     # tutto lo storico disponibile (dal 1999), scorrendo il grafico
 
     def body():
         rec, tzr, fetched = intraday_recent(sym)
@@ -1121,36 +1198,6 @@ with tab_alerts:
 # --------------------------------------------------------------------------- #
 # Scheda Training: grafici storici a caso, date nascoste e prezzi riscalati, trade giorno per giorno
 # --------------------------------------------------------------------------- #
-HIST_DIR = ROOT / "data_cache" / ("history_remote" if CLOUD else "history")
-JOURNAL = "training/journal.json"
-HIST_WORKFLOW = "build-history.yml"
-
-
-@st.cache_data(ttl=3600, show_spinner=False)
-def history_release() -> dict | None:
-    try:
-        return remote.release_info(GH_REPO, GH_TOKEN, "history")
-    except Exception:
-        return None
-
-
-@st.cache_resource(show_spinner=False, max_entries=1)
-def get_archive(stamp: str) -> history.Archive:
-    if CLOUD:
-        info = history_release() or {}
-        return history.Archive(HIST_DIR, fetch=lambda name: remote.download_asset(GH_REPO, GH_TOKEN, "history", name,
-                                                                                  HIST_DIR, info))
-    return history.Archive(HIST_DIR)
-
-
-def archive_stamp() -> str:
-    if CLOUD:
-        info = history_release() or {}
-        return (info.get("index.parquet") or {}).get("updated_at", "")
-    p = HIST_DIR / "meta.json"
-    return str(p.stat().st_mtime) if p.exists() else ""
-
-
 def load_journal() -> list[dict]:
     try:
         return json.loads(STORE.read_text(JOURNAL) or "[]")
@@ -1191,7 +1238,7 @@ with tab_train:
                 except Exception:
                     pass
                 if run_h and run_h["status"] in ("in_progress", "queued"):
-                    st.html(ui.loading_box(t("tr.building_remote"), t("db.remote_since", ts=fmt_ts(run_h["started"]))))
+                    st.html(ui.loading_box(t("tr.building_remote"), t("tr.remote_since", ts=fmt_ts(run_h["started"]))))
                 elif st.button(t("tr.build_remote"), type="primary", key="btn_hist_remote"):
                     try:
                         remote.dispatch_update(GH_REPO, GH_TOKEN, workflow=HIST_WORKFLOW)

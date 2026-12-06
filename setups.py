@@ -30,6 +30,15 @@ CONDITION_LABELS = {
     "weekly_channel": _l("Weekly channel", "Canale settimanale"),
     "above_sma": _l("Above moving average", "Sopra la media mobile"),
     "volume_surge": _l("Volume surge", "Picco di volume"),
+    "moving_average": _l("Price vs moving average", "Prezzo e media mobile"),
+    "ma_cross": _l("Moving average cross", "Incrocio di medie mobili"),
+    "performance": _l("Performance over a period", "Performance nel periodo"),
+    "relative_strength": _l("Relative strength rating", "Forza relativa (rating)"),
+    "rsi": _l("RSI range", "RSI in un intervallo"),
+    "volatility_contraction": _l("Volatility contraction", "Contrazione di volatilità"),
+    "new_high_low": _l("New high / low", "Nuovo massimo / minimo"),
+    "gap": _l("Gap", "Gap"),
+    "flag": _l("Flag after a strong advance", "Bandierina dopo un forte rialzo"),
 }
 
 
@@ -162,3 +171,305 @@ def cond_lateral_base(daily, weekly, p):
         "prior_advance": b.prior_advance,
         "_overlay": b,
     }
+
+
+# =========================================================================== #
+# Mattoni generici (dic 2026): combinabili per costruire quasi ogni setup tecnico
+# =========================================================================== #
+TIMEFRAME = {"label": _l("Timeframe", "Timeframe"), "options": {"D": _l("Daily", "Giornaliero"), "W": _l("Weekly", "Settimanale")}}
+EMA = {"label": _l("Exponential (EMA) instead of simple (SMA)", "Esponenziale (EMA) invece di semplice (SMA)"), "bool": True}
+
+
+def _frame(daily, weekly, p):
+    return weekly if p.get("timeframe", "D") == "W" else daily
+
+
+def _suffix(p) -> str:
+    return "w" if p.get("timeframe", "D") == "W" else ""
+
+
+def _ma(close: pd.Series, n: int, ema: bool) -> pd.Series:
+    return close.ewm(span=n, adjust=False).mean() if ema else close.rolling(n).mean()
+
+
+@condition("moving_average", {
+    "timeframe": TIMEFRAME,
+    "length": {"label": _l("Moving average length (bars)", "Lunghezza media (barre)"), "min": 5, "max": 300, "step": 1},
+    "ema": EMA,
+    "position": {"label": _l("Price position", "Posizione del prezzo"), "options": {
+        "above": _l("Above the average", "Sopra la media"),
+        "below": _l("Below the average", "Sotto la media"),
+        "near": _l("Near the average (pullback)", "Vicino alla media (pullback)")}},
+    "near_pct": {"label": _l("“Near” = within ±X% of the average", "«Vicino» = entro ±X% dalla media"), "min": 0.0, "max": 20.0, "step": 0.5, "pct": True},
+    "slope_bars": {"label": _l("Slope measured over N bars (0 = ignore slope)", "Pendenza misurata su N barre (0 = ignora)"), "min": 0, "max": 120, "step": 1},
+    "min_slope_pct": {"label": _l("Minimum change of the average over those bars (%)", "Variazione minima della media in quelle barre (%)"), "min": -50.0, "max": 50.0, "step": 0.5, "pct": True},
+})
+def cond_moving_average(daily, weekly, p):
+    df = _frame(daily, weekly, p)
+    n = int(p.get("length", 50))
+    if len(df) < n + int(p.get("slope_bars", 0)) + 1:
+        return False, {}
+    ma = _ma(df["Close"], n, p.get("ema", False))
+    close, m = float(df["Close"].iloc[-1]), float(ma.iloc[-1])
+    dist = close / m - 1
+    pos = p.get("position", "above")
+    ok = dist > 0 if pos == "above" else dist < 0 if pos == "below" else abs(dist) <= p.get("near_pct", 0.03)
+    k = int(p.get("slope_bars", 0))
+    out = {f"dist_ma{n}{_suffix(p)}": dist}
+    if k > 0:
+        slope = m / float(ma.iloc[-1 - k]) - 1
+        ok = ok and slope >= p.get("min_slope_pct", 0.0)
+    return ok, out
+
+
+@condition("ma_cross", {
+    "timeframe": TIMEFRAME,
+    "fast": {"label": _l("Fast average (bars)", "Media veloce (barre)"), "min": 3, "max": 200, "step": 1},
+    "slow": {"label": _l("Slow average (bars)", "Media lenta (barre)"), "min": 5, "max": 300, "step": 1},
+    "ema": EMA,
+    "mode": {"label": _l("Rule", "Regola"), "options": {
+        "above": _l("Fast above slow", "Veloce sopra la lenta"),
+        "below": _l("Fast below slow", "Veloce sotto la lenta"),
+        "cross_up": _l("Fast crossed above slow recently", "Veloce ha incrociato al rialzo di recente"),
+        "cross_down": _l("Fast crossed below slow recently", "Veloce ha incrociato al ribasso di recente")}},
+    "within_bars": {"label": _l("“Recently” = within the last N bars", "«Di recente» = nelle ultime N barre"), "min": 1, "max": 60, "step": 1},
+})
+def cond_ma_cross(daily, weekly, p):
+    df = _frame(daily, weekly, p)
+    f, sl = int(p.get("fast", 50)), int(p.get("slow", 200))
+    if len(df) < max(f, sl) + 2:
+        return False, {}
+    diff = (_ma(df["Close"], f, p.get("ema", False)) - _ma(df["Close"], sl, p.get("ema", False))).dropna()
+    mode = p.get("mode", "above")
+    if mode == "above":
+        return bool(diff.iloc[-1] > 0), {}
+    if mode == "below":
+        return bool(diff.iloc[-1] < 0), {}
+    k = int(p.get("within_bars", 10))
+    sign = (diff > 0).astype(int).to_numpy()
+    want = 1 if mode == "cross_up" else 0
+    if sign[-1] != want:
+        return False, {}
+    recent = sign[-(k + 1):]
+    return bool((recent != want).any()), {}
+
+
+@condition("performance", {
+    "timeframe": TIMEFRAME,
+    "bars": {"label": _l("Period (bars)", "Periodo (barre)"), "min": 1, "max": 260, "step": 1},
+    "min_return": {"label": _l("Minimum return (%)", "Rendimento minimo (%)"), "min": -100.0, "max": 1000.0, "step": 1.0, "pct": True},
+    "max_return": {"label": _l("Maximum return (%)", "Rendimento massimo (%)"), "min": -100.0, "max": 5000.0, "step": 1.0, "pct": True},
+})
+def cond_performance(daily, weekly, p):
+    df = _frame(daily, weekly, p)
+    n = int(p.get("bars", 63))
+    if len(df) <= n:
+        return False, {}
+    r = float(df["Close"].iloc[-1]) / float(df["Close"].iloc[-1 - n]) - 1
+    return p.get("min_return", -1.0) <= r <= p.get("max_return", 50.0), {f"perf_{n}{'w' if _suffix(p) else 'd'}": r}
+
+
+# Forza relativa: rating 1–99 del titolo rispetto a tutto l'universo scaricato, stile IBD
+# (rendimento a 3, 6, 9 e 12 mesi, con peso doppio sugli ultimi 3). Le classifiche per data
+# vengono calcolate da scan.run_setup e messe qui; evaluate indica il titolo in esame.
+RS_RANKS: pd.DataFrame | None = None     # righe = date, colonne = ticker, valori 1–99
+CURRENT: dict = {"symbol": None}
+
+
+def rs_scores(daily: pd.DataFrame, last: int = 300) -> pd.Series:
+    c = daily["Close"]
+    sc = 0.4 * (c / c.shift(63) - 1) + 0.2 * (c / c.shift(126) - 1) + 0.2 * (c / c.shift(189) - 1) + 0.2 * (c / c.shift(252) - 1)
+    return sc.tail(last)
+
+
+@condition("relative_strength", {
+    "min_rating": {"label": _l("Minimum RS rating (1–99)", "RS rating minimo (1–99)"), "min": 1, "max": 99, "step": 1},
+    "max_rating": {"label": _l("Maximum RS rating (1–99)", "RS rating massimo (1–99)"), "min": 1, "max": 99, "step": 1},
+})
+def cond_relative_strength(daily, weekly, p):
+    sym, ranks = CURRENT.get("symbol"), RS_RANKS
+    if ranks is None or sym not in ranks.columns:
+        return False, {}
+    day = daily.index[-1]
+    # classifica del giorno (scanner) o della settimana che contiene il giorno (archivio storico, settimane W-FRI)
+    pos = ranks.index.searchsorted(day)
+    if pos >= len(ranks.index) or (ranks.index[pos] - day).days > 6:
+        return False, {}
+    v = ranks.iat[pos, ranks.columns.get_loc(sym)]
+    if pd.isna(v):
+        return False, {}
+    v = int(v)
+    return p.get("min_rating", 80) <= v <= p.get("max_rating", 99), {"rs_rating": v}
+
+
+def _rsi(close: pd.Series, n: int) -> pd.Series:
+    d = close.diff()
+    up = d.clip(lower=0).ewm(alpha=1 / n, adjust=False).mean()
+    dn = (-d.clip(upper=0)).ewm(alpha=1 / n, adjust=False).mean()
+    return 100 - 100 / (1 + up / dn.replace(0, float("nan")))
+
+
+@condition("rsi", {
+    "timeframe": TIMEFRAME,
+    "length": {"label": _l("RSI length (bars)", "Lunghezza RSI (barre)"), "min": 2, "max": 50, "step": 1},
+    "min_value": {"label": _l("RSI at least", "RSI almeno"), "min": 0.0, "max": 100.0, "step": 1.0},
+    "max_value": {"label": _l("RSI at most", "RSI al massimo"), "min": 0.0, "max": 100.0, "step": 1.0},
+})
+def cond_rsi(daily, weekly, p):
+    df = _frame(daily, weekly, p)
+    n = int(p.get("length", 14))
+    if len(df) < n * 3:
+        return False, {}
+    v = float(_rsi(df["Close"], n).iloc[-1])
+    if v != v:   # NaN: solo rialzi
+        v = 100.0
+    return p.get("min_value", 0) <= v <= p.get("max_value", 100), {"rsi" + _suffix(p): v}
+
+
+def _atr(df: pd.DataFrame, n: int) -> float:
+    prev = df["Close"].shift(1)
+    tr = pd.concat([df["High"] - df["Low"], (df["High"] - prev).abs(), (df["Low"] - prev).abs()], axis=1).max(axis=1)
+    return float(tr.tail(n).mean())
+
+
+@condition("volatility_contraction", {
+    "atr_short": {"label": _l("Short ATR (days)", "ATR breve (giorni)"), "min": 3, "max": 50, "step": 1},
+    "atr_long": {"label": _l("Long ATR (days)", "ATR lungo (giorni)"), "min": 10, "max": 250, "step": 1},
+    "max_atr_ratio": {"label": _l("Short ATR / long ATR ≤ (0 = ignore)", "ATR breve / ATR lungo ≤ (0 = ignora)"), "min": 0.0, "max": 2.0, "step": 0.05},
+    "tight_bars": {"label": _l("Tight range: last N days (0 = ignore)", "Range stretto: ultimi N giorni (0 = ignora)"), "min": 0, "max": 60, "step": 1},
+    "max_range_pct": {"label": _l("Tight range: high/low range ≤ (%)", "Range stretto: max/min ≤ (%)"), "min": 1.0, "max": 50.0, "step": 0.5, "pct": True},
+})
+def cond_volatility_contraction(daily, weekly, p):
+    a_s, a_l = int(p.get("atr_short", 10)), int(p.get("atr_long", 50))
+    if len(daily) < max(a_s, a_l) + 2:
+        return False, {}
+    out, ok = {}, True
+    if p.get("max_atr_ratio", 0.75) > 0:
+        ratio = _atr(daily, a_s) / max(_atr(daily, a_l), 1e-12)
+        out["atr_ratio"] = ratio
+        ok = ratio <= p.get("max_atr_ratio", 0.75)
+    k = int(p.get("tight_bars", 10))
+    if k > 0:
+        w = daily.tail(k)
+        rng = float(w["High"].max()) / float(w["Low"].min()) - 1
+        out["tight_range"] = rng
+        ok = ok and rng <= p.get("max_range_pct", 0.10)
+    return ok, out
+
+
+@condition("new_high_low", {
+    "kind": {"label": _l("Event", "Evento"), "options": {"high": _l("New high", "Nuovo massimo"), "low": _l("New low", "Nuovo minimo")}},
+    "timeframe": TIMEFRAME,
+    "lookback": {"label": _l("Highest/lowest of the last N bars", "Massimo/minimo delle ultime N barre"), "min": 5, "max": 520, "step": 1},
+    "within_bars": {"label": _l("Made within the last N bars", "Fatto nelle ultime N barre"), "min": 1, "max": 30, "step": 1},
+    "use_close": {"label": _l("Use closes (instead of highs/lows)", "Usa le chiusure (invece di massimi/minimi)"), "bool": True},
+})
+def cond_new_high_low(daily, weekly, p):
+    df = _frame(daily, weekly, p)
+    n, k = int(p.get("lookback", 252)), int(p.get("within_bars", 1))
+    if len(df) < n + k:
+        return False, {}
+    hi = p.get("kind", "high") == "high"
+    col = "Close" if p.get("use_close") else ("High" if hi else "Low")
+    x = df[col].to_numpy()
+    for j in range(k):   # j barre fa: quella barra era il nuovo estremo delle n precedenti
+        i = len(x) - 1 - j
+        prev = x[i - n:i]
+        if (hi and x[i] > prev.max()) or (not hi and x[i] < prev.min()):
+            return True, {}
+    return False, {}
+
+
+@condition("gap", {
+    "direction": {"label": _l("Direction", "Direzione"), "options": {"up": _l("Gap up", "Gap al rialzo"), "down": _l("Gap down", "Gap al ribasso")}},
+    "min_gap_pct": {"label": _l("Minimum gap (%)", "Gap minimo (%)"), "min": 0.5, "max": 50.0, "step": 0.5, "pct": True},
+    "within_bars": {"label": _l("Gap within the last N days", "Gap negli ultimi N giorni"), "min": 1, "max": 30, "step": 1},
+    "min_volume_multiple": {"label": _l("Gap-day volume / 50-day average ≥ (0 = ignore)", "Volume del gap / media 50gg ≥ (0 = ignora)"), "min": 0.0, "max": 20.0, "step": 0.5},
+    "must_hold": {"label": _l("Gap still open (price has not closed it)", "Gap ancora aperto (il prezzo non l'ha chiuso)"), "bool": True},
+})
+def cond_gap(daily, weekly, p):
+    k = int(p.get("within_bars", 5))
+    if len(daily) < 60 + k:
+        return False, {}
+    o, h, l, c, v = (daily[x].to_numpy() for x in ("Open", "High", "Low", "Close", "Volume"))
+    up = p.get("direction", "up") == "up"
+    n = len(c)
+    for j in range(k):
+        i = n - 1 - j
+        g = (l[i] / h[i - 1] - 1) if up else (h[i] / l[i - 1] - 1)   # gap vero: nessuna sovrapposizione
+        if (up and g < p.get("min_gap_pct", 0.03)) or (not up and -g < p.get("min_gap_pct", 0.03)):
+            continue
+        m = p.get("min_volume_multiple", 0)
+        if m > 0:
+            avg = v[max(0, i - 50):i].mean()
+            if avg <= 0 or v[i] / avg < m:
+                continue
+        if p.get("must_hold", True):
+            after = l[i:] if up else h[i:]
+            if (up and after.min() <= h[i - 1]) or (not up and after.max() >= l[i - 1]):
+                continue
+        return True, {"gap_pct": float(g), "gap_days_ago": j}
+    return False, {}
+
+
+@condition("flag", {
+    "pole_bars": {"label": _l("Pole: advance measured over N days", "Asta: rialzo misurato su N giorni"), "min": 5, "max": 80, "step": 1},
+    "min_pole_gain": {"label": _l("Pole: minimum advance (%)", "Asta: rialzo minimo (%)"), "min": 5.0, "max": 300.0, "step": 5.0, "pct": True},
+    "min_flag_bars": {"label": _l("Flag: minimum length (days)", "Bandiera: durata minima (giorni)"), "min": 2, "max": 30, "step": 1},
+    "max_flag_bars": {"label": _l("Flag: maximum length (days)", "Bandiera: durata massima (giorni)"), "min": 3, "max": 60, "step": 1},
+    "max_pullback": {"label": _l("Flag: maximum pullback from the peak (%)", "Bandiera: ritracciamento massimo dal picco (%)"), "min": 2.0, "max": 50.0, "step": 1.0, "pct": True},
+    "max_below_high": {"label": _l("Price at most X% below the peak", "Prezzo al massimo X% sotto il picco"), "min": 0.0, "max": 30.0, "step": 0.5, "pct": True},
+})
+def cond_flag(daily, weekly, p):
+    pole, fmin, fmax = int(p.get("pole_bars", 20)), int(p.get("min_flag_bars", 3)), int(p.get("max_flag_bars", 15))
+    if len(daily) < pole + fmax + 2:
+        return False, {}
+    h, l, c = (daily[x].to_numpy() for x in ("High", "Low", "Close"))
+    n = len(c)
+    win = h[n - 1 - fmax:n - 1]                     # il picco: massimo delle ultime fmax barre (esclusa l'ultima)
+    peak_i = n - 1 - fmax + int(win.argmax())
+    flag_bars = n - 1 - peak_i
+    if not fmin <= flag_bars <= fmax:
+        return False, {}
+    peak = h[peak_i]
+    base_low = l[max(0, peak_i - pole):peak_i + 1].min()
+    gain = peak / base_low - 1
+    pullback = 1 - l[peak_i + 1:].min() / peak
+    below = 1 - c[-1] / peak
+    ok = gain >= p.get("min_pole_gain", 0.3) and pullback <= p.get("max_pullback", 0.15) \
+        and below <= p.get("max_below_high", 0.05)
+    return bool(ok), {"pole_gain": float(gain), "flag_days": flag_bars, "flag_depth": float(pullback)}
+
+
+# Valori iniziali quando si aggiunge una condizione dalla scheda del setup
+DEFAULTS = {
+    "near_52w_high": {"max_distance_pct": 0.05, "use_close": False},
+    "above_sma": {"length": 200},
+    "volume_surge": {"multiple": 2.0},
+    "moving_average": {"timeframe": "D", "length": 50, "ema": False, "position": "above", "near_pct": 0.03,
+                       "slope_bars": 0, "min_slope_pct": 0.0},
+    "ma_cross": {"timeframe": "D", "fast": 50, "slow": 200, "ema": False, "mode": "above", "within_bars": 10},
+    "performance": {"timeframe": "D", "bars": 63, "min_return": 0.20, "max_return": 50.0},
+    "relative_strength": {"min_rating": 80, "max_rating": 99},
+    "rsi": {"timeframe": "D", "length": 14, "min_value": 40.0, "max_value": 60.0},
+    "volatility_contraction": {"atr_short": 10, "atr_long": 50, "max_atr_ratio": 0.75, "tight_bars": 10,
+                               "max_range_pct": 0.10},
+    "new_high_low": {"kind": "high", "timeframe": "D", "lookback": 252, "within_bars": 1, "use_close": False},
+    "gap": {"direction": "up", "min_gap_pct": 0.03, "within_bars": 5, "min_volume_multiple": 1.5, "must_hold": True},
+    "flag": {"pole_bars": 20, "min_pole_gain": 0.30, "min_flag_bars": 3, "max_flag_bars": 15, "max_pullback": 0.15,
+             "max_below_high": 0.05},
+}
+
+
+def default_params(ctype: str) -> dict:
+    out = {}
+    for k, sp in PARAM_SPECS.get(ctype, {}).items():
+        if k in DEFAULTS.get(ctype, {}):
+            out[k] = DEFAULTS[ctype][k]
+        elif sp.get("bool"):
+            out[k] = False
+        elif "options" in sp:
+            out[k] = next(iter(sp["options"]))
+        else:
+            out[k] = sp.get("min", 0)
+    return out
