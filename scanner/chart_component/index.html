@@ -714,8 +714,10 @@ function fitView() {
   const w = el.clientWidth;
   // ricentro finché l'utente non ha ancora zoomato/spostato il grafico
   if (!needFit && (touched || Math.abs(w - lastFitW) < 40)) return;
-  // all'apertura: tutto lo storico; su 5m e 1H solo le ultime ~300 barre (4 sedute / due mesi)
-  const shown = intraday() ? Math.min(args.candles.length, 300) : args.candles.length;
+  // all'apertura: ~3 anni in giornaliero, ~5 in settimanale, tutto in mensile, ~300 barre in 5m e 1H;
+  // lo storico più vecchio (fino al 1999) si vede scorrendo a sinistra o rimpicciolendo
+  const OPEN = { "5m": 300, H: 300, D: 750, W: 260, M: 100000 };
+  const shown = Math.min(args.candles.length, OPEN[curTf] || 750);
   chart.setBarSpace(Math.max(1.5, Math.min(12, (w - 80) / Math.max(40, shown))));
   chart.scrollToRealTime();
   lastFitW = w; needFit = false;

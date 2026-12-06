@@ -193,3 +193,56 @@ def stats(trades: list[dict]) -> dict:
             "avg_win": float(wins.mean()) if len(wins) else 0.0, "avg_loss": float(losses.mean()) if len(losses) else 0.0,
             "best": float(r.max()), "worst": float(r.min()),
             "avg_days": float(np.mean([t.get("days", 0) for t in trades]))}
+
+
+# --------------------------------------------------------------------------- revisione e salvataggio
+def review_episode(archive, symbol: str, case_date: str, setup_name: str = "") -> dict | None:
+    """Ricostruisce il grafico di un caso del diario (stessa finestra e stessa scala del trade)."""
+    df = archive.load(symbol)
+    if df is None:
+        return None
+    day = pd.Timestamp(case_date)
+    if day not in df.index:
+        return None
+    return episode(archive, symbol, df, int(df.index.get_loc(day)), None, setup_name)
+
+
+def trade_drawings(ep: dict, trades: list[dict]) -> list[dict]:
+    """Trade in forma di disegni del grafico principale (prezzi e date veri): stop e target come tratti
+    dall'ingresso all'uscita, segni di ingresso e uscita."""
+    k = float(ep.get("scale") or 1.0)
+    dates = ep["dates"]
+
+    def ms(i):
+        i = max(0, min(len(dates) - 1, i))
+        return int(pd.Timestamp(dates[i]).value // 1_000_000)
+
+    out = []
+    for n, tr in enumerate(trades, 1):
+        a, b = ep["start"] + int(tr["entry_bar"]), ep["start"] + int(tr["exit_bar"])
+        b = max(b, a + 1)
+        for val, color in ((tr.get("sl_initial"), "#ef4444"), (tr.get("tp_initial"), "#22c55e"), (tr.get("entry"), "#e2e8f0")):
+            if val is None:
+                continue
+            v = round(float(val) / k, 4)
+            out.append({"name": "segment", "points": [{"timestamp": ms(a), "value": v}, {"timestamp": ms(b), "value": v}],
+                        "extendData": None, "styles": {"line": {"color": color, "size": 1.4, "style": "dashed", "dashedValue": [6, 4]}}})
+        buy = tr.get("side") == "buy"
+        for i, val, text, color in ((a, tr["entry"], ("B" if buy else "S") + str(n), "#22c55e" if buy else "#ef4444"),
+                                    (b, tr["exit"], f"X {float(tr['r']):+.2f}R", "#4ade80" if float(tr["r"]) >= 0 else "#f87171")):
+            out.append({"name": "simpleAnnotation", "points": [{"timestamp": ms(i), "value": round(float(val) / k, 4)}],
+                        "extendData": text,
+                        "styles": {"line": {"color": color}, "polygon": {"color": color},
+                                   "text": {"color": "#0b1120", "backgroundColor": color, "borderColor": color, "size": 11, "weight": 700}}})
+    return out
+
+
+def trade_note(ep: dict, trades: list[dict]) -> str:
+    k = float(ep.get("scale") or 1.0)
+    lines = [f"Training · {ep.get('setup') or 'Any chart'} · case {ep['dates'][ep['start']]}"]
+    for n, tr in enumerate(trades, 1):
+        d0 = ep["dates"][min(len(ep["dates"]) - 1, ep["start"] + int(tr["entry_bar"]))]
+        d1 = ep["dates"][min(len(ep["dates"]) - 1, ep["start"] + int(tr["exit_bar"]))]
+        lines.append(f"{n}. {'Long' if tr['side'] == 'buy' else 'Short'} {float(tr['entry']) / k:.2f} ({d0}) → "
+                     f"{float(tr['exit']) / k:.2f} ({d1}) · {float(tr['r']):+.2f}R · {tr.get('reason', '')}")
+    return "\n".join(lines)

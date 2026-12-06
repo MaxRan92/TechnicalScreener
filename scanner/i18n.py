@@ -76,6 +76,8 @@ S: dict[str, tuple[str, str]] = {
     "tr.build_started": ("Archive build started on GitHub: it takes 30–90 minutes the first time.",
                          "Creazione dell'archivio avviata su GitHub: la prima volta richiede 30–90 minuti."),
     "tr.building_remote": ("Building the training archive on GitHub…", "Creazione dell'archivio per il training su GitHub…"),
+    "tr.remote_since": ("started {ts} · it runs on GitHub: you can close the page, then reload the app when it's done",
+                        "avviato {ts} · gira su GitHub: puoi chiudere la pagina e ricaricare l'app quando ha finito"),
     "tr.ask_admin": ("Ask the administrator to build it.", "Chiedi all'amministratore di crearlo."),
     "tr.build_limit": ("Only the first N tickers (0 = all, for a quick test)", "Solo i primi N titoli (0 = tutti, per una prova veloce)"),
     "tr.build_local": ("Build the archive", "Crea l'archivio"),
@@ -117,12 +119,14 @@ S: dict[str, tuple[str, str]] = {
                        "Ingresso e uscita sono in prezzi riscalati (chiusura del giorno del caso = 100). I risultati in R "
                        "sono multipli del rischio iniziale (ingresso − stop iniziale)."),
     "tr.reset": ("Reset journal", "Azzera diario"),
+    "tr.review": ("Review", "Revisione"),
+    "tr.review_title": ("Review · {sym} · case of {d}", "Revisione · {sym} · caso del {d}"),
+    "tr.review_missing": ("This ticker is no longer in the archive.", "Questo titolo non è più nell'archivio."),
+    "tr.journal_hint": ("Click a row to review the trade on its chart.", "Clicca una riga per rivedere il trade sul suo grafico."),
     "tr.reset_q": ("Delete all trades in the journal?", "Eliminare tutti i trade del diario?"),
     "tr.reset_ok": ("Delete", "Elimina"),
-    "tr.archive_info": ("Archive: {n} tickers, daily prices since 1999 · built {ts}. Only stocks listed today: "
-                        "delisted companies are missing, so results are somewhat optimistic.",
-                        "Archivio: {n} titoli, prezzi giornalieri dal 1999 · creato {ts}. Solo titoli quotati oggi: "
-                        "mancano le società uscite dal listino, quindi i risultati sono un po' ottimistici."),
+    "tr.archive_info": ("Archive: {n} tickers, daily prices since 1999 · built {ts}.",
+                        "Archivio: {n} titoli, prezzi giornalieri dal 1999 · creato {ts}."),
 
     # ---------------------------------------------------------------- sidebar (setup)
     "sb.signed_in": ("Signed in as **{email}**", "Accesso come **{email}**"),
