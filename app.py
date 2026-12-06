@@ -1327,6 +1327,13 @@ def board(items: list[dict]) -> None:
     else:
         st.caption(t("tr.no_ended"))
 
+    # ---------------------------------------------------------------- curve del conto di tutte le sessioni
+    curves = [(s_.get("name") or sessions.default_name(s_), sessions.equity(s_)) for s_ in items
+              if (setup_f is None or s_["setup"] == setup_f) and s_["trades"]]
+    if curves:
+        st.html(ui.section(t("tr.curves")))
+        equity_multi(curves)
+
     # ---------------------------------------------------------------- classifica
     st.html(ui.section(t("tr.leaderboard")))
     rows = []
@@ -1385,17 +1392,47 @@ def equity_chart(curve: list[float]) -> None:
                     .configure(background="transparent"), width="stretch")
 
 
-def session_detail(items: list[dict], s_: dict) -> None:
+def session_kpis(s_: dict) -> None:
     x = sessions.stats(s_)
-    st.html(ui.section(t("tr.detail", n=s_.get("name") or sessions.default_name(s_))))
-    if s_.get("note"):
-        st.caption(s_["note"])
     pf_ = x["profit_factor"]
     kp_html([(t("tr.k_balance"), f"${x['balance']:,.0f}", ""),
              (t("tr.k_return"), f"{x['return']:+.1%}", "pos" if x["return"] >= 0 else "neg"),
              (t("tr.k_n"), f"{x['n']}", ""), (t("tr.k_win"), f"{x['win_rate']:.0%}", ""),
              (t("tr.k_dd"), f"{x['max_dd']:.1%}", "neg" if x["max_dd"] < 0 else ""),
              (t("tr.k_pf"), "∞" if pf_ == float("inf") else f"{pf_:.2f}", "")])
+    kp_html([(t("tr.k_avg"), f"{x['avg_r']:+.2f}R", "pos" if x["avg_r"] >= 0 else "neg"),
+             (t("tr.k_avg_win"), f"${x['avg_win']:+,.0f}", "pos" if x["avg_win"] > 0 else ""),
+             (t("tr.k_avg_loss"), f"${x['avg_loss']:+,.0f}", "neg" if x["avg_loss"] < 0 else ""),
+             (t("tr.k_best_tr"), f"${x['best']:+,.0f}", "pos" if x["best"] > 0 else ""),
+             (t("tr.k_avg_size"), f"{x['avg_size']:.0f}%", ""),
+             (t("tr.k_days"), f"{x['avg_days']:.0f}", "")])
+
+
+def equity_multi(curves: list[tuple[str, list[float]]]) -> None:
+    """Una curva del conto per sessione, trade dopo trade, tutte da $10.000."""
+    import altair as alt
+    rows = [{"session": n, "trade": i, "balance": v} for n, c in curves for i, v in enumerate(c)]
+    df = pd.DataFrame(rows)
+    lo, hi = df["balance"].min(), df["balance"].max()
+    pad = max((hi - lo) * 0.1, hi * 0.01)
+    ch = alt.Chart(df).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=25)).encode(
+        x=alt.X("trade:Q", title=t("tr.k_n"), axis=alt.Axis(tickMinStep=1, format="d", labelColor="#e2e8f0", titleColor="#e2e8f0", gridColor="#152033")),
+        y=alt.Y("balance:Q", title=t("tr.k_balance"), scale=alt.Scale(domain=[lo - pad, hi + pad], zero=False),
+                axis=alt.Axis(format="$,.0f", labelColor="#e2e8f0", titleColor="#e2e8f0", gridColor="#152033")),
+        color=alt.Color("session:N", title=t("tr.c_session"), scale=alt.Scale(scheme="tableau10"),
+                        legend=alt.Legend(labelColor="#e2e8f0", titleColor="#e2e8f0", orient="bottom", columns=4, labelLimit=260)),
+        tooltip=[alt.Tooltip("session:N", title=t("tr.c_session")), alt.Tooltip("trade:Q", title=t("tr.k_n")),
+                 alt.Tooltip("balance:Q", title=t("tr.k_balance"), format="$,.0f")])
+    rule = alt.Chart(pd.DataFrame({"y": [sessions.START_BALANCE]})).mark_rule(color="#e2e8f0", strokeDash=[4, 4], opacity=.5).encode(y="y:Q")
+    st.altair_chart((ch + rule).properties(height=280).configure_view(strokeWidth=0).configure(background="transparent"),
+                    width="stretch")
+
+
+def session_detail(items: list[dict], s_: dict) -> None:
+    st.html(ui.section(t("tr.detail", n=s_.get("name") or sessions.default_name(s_))))
+    if s_.get("note"):
+        st.caption(s_["note"])
+    session_kpis(s_)
     curve = sessions.equity(s_)
     if len(curve) > 1:
         equity_chart(curve)
@@ -1491,6 +1528,7 @@ with tab_train:
                          (t("tr.k_dd"), f"{stt['max_dd']:.1%}", "neg" if stt["max_dd"] < 0 else "")])
                 b1, b2, _ = st.columns([1.2, 1.2, 4])
                 new_click = b1.button(t("tr.new"), type="primary", width="stretch", key="tr_new_btn")
+                new_click = new_click or st.session_state.pop("tr_want_new", False)   # "New chart" dentro il grafico
                 with b2.popover(t("tr.end_session"), width="stretch"):
                     en = st.text_input(t("tr.session_name"), act.get("name") or sessions.default_name(act), key="tr_end_name")
                     note = st.text_area(t("tr.session_note"), key="tr_end_note", height=90)
@@ -1543,11 +1581,14 @@ with tab_train:
                         if ev.get("action") == "save":
                             save_training_chart(ep, ev, "tr_save_status")
                         if ev.get("action") == "new":
-                            st.session_state.pop("tr_episode", None)
+                            st.session_state["tr_want_new"] = True
                             st.rerun()
                         if added:
                             st.rerun()          # aggiorna saldo e statistiche della sessione qui sopra
                 if act["trades"]:
+                    st.html(ui.section(t("tr.session_perf")))
+                    session_kpis(act)
+                    equity_chart(sessions.equity(act))
                     st.html(ui.section(t("tr.session_trades")))
                     trade_table(act["trades"][::-1], "cur")
         st.caption(t("tr.archive_info", n=hmeta.get("n_symbols", 0), ts=fmt_ts(hmeta.get("built_at", ""))))
