@@ -595,10 +595,10 @@ if CLOUD:   # account (prima era nel pannello laterale)
              f'{html.escape(t("sb.admin")) if IS_ADMIN else ""}</div>')
     _a2.button(t("login.logout"), on_click=st.logout, width="stretch", key="btn_logout")
 
-_tab_keys = ["scanner", "watchlist", "chart", "saved", "training", "alerts"] + (["users"] if CLOUD and IS_ADMIN else [])
+_tab_keys = ["scanner", "watchlist", "chart", "saved", "training", "leaderboard", "alerts"] + (["users"] if CLOUD and IS_ADMIN else [])
 _tabs = st.tabs([t(f"tab.{k}") for k in _tab_keys])
-tab_scan, tab_watch, tab_chart, tab_saved, tab_train, tab_alerts = _tabs[:6]
-tab_users = _tabs[6] if len(_tabs) > 6 else None
+tab_scan, tab_watch, tab_chart, tab_saved, tab_train, tab_board, tab_alerts = _tabs[:7]
+tab_users = _tabs[7] if len(_tabs) > 7 else None
 
 # --------------------------------------------------------------------------- #
 # Setup aperto nella libreria dello Scanner (usato anche da Search e Watchlist per base e canale)
@@ -1450,13 +1450,11 @@ with tab_train:
         hmeta = arch.meta()
         y_max = pd.Timestamp(hmeta.get("built_at") or pd.Timestamp.now()).year
         SESS = load_sessions()
-        if st.session_state.pop("tr_view_next", None):        # a fine sessione si passa alla classifica
-            st.session_state["tr_view"] = "board"
-        view_mode = st.segmented_control(t("tr.view"), ["session", "board"], default="session", required=True,
-                                         key="tr_view", label_visibility="collapsed",
-                                         format_func=lambda v: t("tr.v_" + v))
-        if view_mode == "session":
+        if True:
             act = sessions.active(SESS)
+            ended_name = st.session_state.pop("tr_just_ended", None)
+            if ended_name:
+                st.success(t("tr.ended_msg", n=ended_name))
             if act is None:
                 # ---------------------------------------------------- nuova sessione
                 st.html(ui.section(t("tr.new_session")))
@@ -1500,7 +1498,7 @@ with tab_train:
                         sessions.end(act, en, note)
                         save_sessions(SESS, "Training: sessione conclusa")
                         st.session_state.pop("tr_episode", None)
-                        st.session_state["tr_view_next"] = True
+                        st.session_state["tr_just_ended"] = act["name"]
                         st.session_state["tr_board_pick"] = act["id"]
                         st.rerun()
 
@@ -1552,9 +1550,17 @@ with tab_train:
                 if act["trades"]:
                     st.html(ui.section(t("tr.session_trades")))
                     trade_table(act["trades"][::-1], "cur")
-        else:
-            board(SESS)
         st.caption(t("tr.archive_info", n=hmeta.get("n_symbols", 0), ts=fmt_ts(hmeta.get("built_at", ""))))
+
+
+# --------------------------------------------------------------------------- #
+# Scheda Leaderboard: classifica delle sessioni di training
+# --------------------------------------------------------------------------- #
+with tab_board:
+    if arch is None or not arch.available():
+        st.info(t("tr.no_archive"))
+    else:
+        board(load_sessions())
 
 
 # --------------------------------------------------------------------------- #
