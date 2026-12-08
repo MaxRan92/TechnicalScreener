@@ -277,10 +277,12 @@ setups:
   description: Liquid stocks that have moved sideways for at least a year in a well-defined
     range and are now at the top of the base, or have just broken out, with RSI just
     crossing Overbought
-- name: RSI bullish divergence
+- name: RSI bullish divergence – daily
   description: 'After a decline, price makes a lower low while the 14-day RSI makes
-    a higher low (first low in oversold territory, RSI ≤ 40). Momentum is fading on
-    the downside: a possible reversal.'
+    a clearly higher low (first low in oversold territory, RSI ≤ 40). Both trendlines
+    are clean: price and RSI don''t break below their line between the two lows, and
+    price hasn''t made a new low since. Momentum is fading: a possible reversal. Lows
+    15–80 sessions apart.'
   tags:
   - Daily
   - Divergence
@@ -299,11 +301,48 @@ setups:
       timeframe: D
       rsi_length: 14
       pivot_bars: 3
-      min_gap: 5
-      max_gap: 60
+      min_gap: 15
+      max_gap: 80
       within_bars: 10
       rsi_zone: 40.0
-      min_rsi_diff: 2.0
+      min_rsi_diff: 5.0
+      min_rsi_slope: 1.0
+      line_tolerance: 0.005
+      confirm: false
+  sort_by: div_age
+  sort_ascending: true
+  enabled: false
+- name: RSI bullish divergence – weekly
+  description: 'After a decline, price makes a lower low while the 14-week RSI makes
+    a clearly higher low (first low in oversold territory, RSI ≤ 40). Both trendlines
+    are clean: price and RSI don''t break below their line between the two lows, and
+    price hasn''t made a new low since. Momentum is fading: a possible reversal. Lows
+    6–52 weeks apart.'
+  tags:
+  - Weekly
+  - Divergence
+  - Reversal
+  pattern: rsi_divergence
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 300
+  conditions:
+  - type: rsi_divergence
+    params:
+      kind: bullish
+      timeframe: W
+      rsi_length: 14
+      pivot_bars: 2
+      min_gap: 6
+      max_gap: 52
+      within_bars: 6
+      rsi_zone: 40.0
+      min_rsi_diff: 5.0
+      min_rsi_slope: 1.0
+      line_tolerance: 0.01
       confirm: false
   sort_by: div_age
   sort_ascending: true
@@ -312,5 +351,7 @@ seeded_templates:
 - Bull flag
 - Pullback to the 50-day in an uptrend
 - RSI bullish divergence
+- RSI bullish divergence – daily
+- RSI bullish divergence – weekly
 - Relative strength leaders
 - Volatility contraction (VCP)
