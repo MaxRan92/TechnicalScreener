@@ -41,5 +41,49 @@
    "cagr": 0.27617137128452884,
    "dd": -0.2705877310209902
   }
+ },
+ {
+  "id": "1a257be7a56",
+  "name": "RSI Bullish Divergence Weekly; RSI <30",
+  "setup": "RSI bullish divergence \u2013 weekly 2",
+  "created": "2026-12-08T22:20:30.678436",
+  "ui": {
+   "sy_dir": "long",
+   "sy_entry": "open",
+   "sy_entry_valid": 3,
+   "sy_sl_type": "pct",
+   "sy_tp_type": "none",
+   "sy_trail_type": "none",
+   "sy_time_unit": "w",
+   "sy_cost": 0.1,
+   "sy_one": false,
+   "sy_mode": "all",
+   "sy_n": 200,
+   "sy_capital": 10000,
+   "sy_maxpos": 5,
+   "sy_size": 20.0,
+   "sy_sl_pct": 10.0,
+   "sy_sl_atr": 2.0,
+   "sy_sl_low": 10.0,
+   "sy_tp_pct": 20.0,
+   "sy_tp_r": 3.0,
+   "sy_tp_atr": 4.0,
+   "sy_trail_pct": 10.0,
+   "sy_trail_atr": 3.0,
+   "sy_time_d": 20,
+   "sy_time_w": 20
+  },
+  "from": "1999-01-01",
+  "to": "2026-12-08",
+  "seed": 9,
+  "kpi": {
+   "n": 561,
+   "win": 0.3850267379679144,
+   "mean": 0.0843502174348889,
+   "pf": 2.310188553637179,
+   "cagr": 0.10376496149396952,
+   "dd": -0.5059495547573007,
+   "work": 0.4546922684354675
+  }
  }
 ]
