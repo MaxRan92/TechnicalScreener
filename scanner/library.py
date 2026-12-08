@@ -363,7 +363,7 @@ def seed_templates(cfg: dict) -> bool:
 
 _DIV_OLD = {"kind": "bullish", "timeframe": "D", "rsi_length": 14, "pivot_bars": 3, "min_gap": 5, "max_gap": 60,
             "within_bars": 10, "rsi_zone": 40.0, "min_rsi_diff": 2.0, "confirm": False}
-_DIV_DESC = ("After a decline, price makes a lower low while the {tf} RSI makes a clearly higher low (first low in "
+_DIV_DESC = ("After a decline, price makes a lower low (at least 5% lower) while the {tf} RSI makes a clearly higher low (first low in "
              "oversold territory, RSI ≤ 40). Both trendlines are clean: price and RSI don't break below their line "
              "between the two lows, and price hasn't made a new low since. Momentum is fading: a possible reversal.")
 TEMPLATES += [
@@ -375,7 +375,7 @@ TEMPLATES += [
          {"type": "rsi_divergence", "params": {"kind": "bullish", "timeframe": "D", "rsi_length": 14, "pivot_bars": 3,
                                                "min_gap": 15, "max_gap": 80, "within_bars": 10, "rsi_zone": 40.0,
                                                "min_rsi_diff": 5.0, "min_rsi_slope": 1.0, "line_tolerance": 0.005,
-                                               "confirm": False}},
+                                               "min_price_diff": 0.05, "confirm": False}},
      ],
      "sort_by": "div_age", "sort_ascending": True},
     {"name": "RSI bullish divergence – weekly",
@@ -386,7 +386,7 @@ TEMPLATES += [
          {"type": "rsi_divergence", "params": {"kind": "bullish", "timeframe": "W", "rsi_length": 14, "pivot_bars": 2,
                                                "min_gap": 6, "max_gap": 52, "within_bars": 6, "rsi_zone": 40.0,
                                                "min_rsi_diff": 5.0, "min_rsi_slope": 1.0, "line_tolerance": 0.01,
-                                               "confirm": False}},
+                                               "min_price_diff": 0.05, "confirm": False}},
      ],
      "sort_by": "div_age", "sort_ascending": True},
 ]

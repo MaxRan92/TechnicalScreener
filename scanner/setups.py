@@ -456,6 +456,9 @@ def cond_flag(daily, weekly, p):
     "rsi_zone": {"label": _l("First RSI low at most (bullish) / high at least (bearish)",
                              "RSI del primo minimo al massimo (rialzista) / del primo massimo almeno (ribassista)"),
                  "min": 0.0, "max": 100.0, "step": 1.0},
+    "min_price_diff": {"label": _l("Price line: min. difference between the two lows/highs (%)",
+                                   "Linea del prezzo: differenza minima tra i due minimi/massimi (%)"),
+                       "min": 0.0, "max": 50.0, "step": 0.5, "pct": True},
     "min_rsi_diff": {"label": _l("RSI line: min. rise between the two points (RSI points)",
                                  "Linea RSI: salita minima tra i due punti (punti di RSI)"), "min": 0.0, "max": 40.0, "step": 0.5},
     "min_rsi_slope": {"label": _l("RSI line: min. slope (RSI points every 10 bars)",
@@ -471,6 +474,7 @@ def cond_rsi_divergence(daily, weekly, p):
     - i due punti sono swing low (il minimo tra `pivot_bars` barre prima e dopo), distanti almeno `min_gap` barre;
     - tra i due punti il prezzo non scende sotto la linea che li unisce (tolleranza `line_tolerance`)
       e l'RSI non scende sotto la sua linea (tolleranza 1 punto);
+    - il secondo minimo è almeno `min_price_diff` (5%) sotto il primo (linea del prezzo non piatta);
     - la linea dell'RSI sale di almeno `min_rsi_diff` punti e `min_rsi_slope` punti ogni 10 barre;
     - dopo il secondo minimo il prezzo non ha fatto un minimo più basso.
     Ribassista: lo stesso, a specchio, con i massimi."""
@@ -502,15 +506,16 @@ def cond_rsi_divergence(daily, weekly, p):
     zone = p.get("rsi_zone", 40.0 if bull else 60.0)
     diff, slope_min = p.get("min_rsi_diff", 5.0), p.get("min_rsi_slope", 1.0)
     tol = p.get("line_tolerance", 0.005)
+    dmin = p.get("min_price_diff", 0.05)      # il secondo minimo almeno il 5% sotto il primo (massimo: sopra)
     for i1 in reversed([i for i in piv if min_gap <= i2 - i <= max_gap]):
         r1, r2 = rsi[i1], rsi[i2]
         if not (np.isfinite(r1) and np.isfinite(r2)):
             continue
         gap = i2 - i1
         rise = (r2 - r1) if bull else (r1 - r2)
-        if bull and not (x[i2] < x[i1] and r1 <= zone):
+        if bull and not (x[i2] <= x[i1] * (1 - dmin) and x[i2] < x[i1] and r1 <= zone):
             continue
-        if not bull and not (x[i2] > x[i1] and r1 >= zone):
+        if not bull and not (x[i2] >= x[i1] * (1 + dmin) and x[i2] > x[i1] and r1 >= zone):
             continue
         if rise < diff or rise / gap * 10 < slope_min:
             continue
@@ -551,7 +556,7 @@ DEFAULTS = {
     "gap": {"direction": "up", "min_gap_pct": 0.03, "within_bars": 5, "min_volume_multiple": 1.5, "must_hold": True},
     "rsi_divergence": {"kind": "bullish", "timeframe": "D", "rsi_length": 14, "pivot_bars": 3, "min_gap": 15,
                        "max_gap": 80, "within_bars": 10, "rsi_zone": 40.0, "min_rsi_diff": 5.0, "min_rsi_slope": 1.0,
-                       "line_tolerance": 0.005, "confirm": False},
+                       "line_tolerance": 0.005, "min_price_diff": 0.05, "confirm": False},
     "flag": {"pole_bars": 20, "min_pole_gain": 0.30, "min_flag_bars": 3, "max_flag_bars": 15, "max_pullback": 0.15,
              "max_below_high": 0.05},
 }
