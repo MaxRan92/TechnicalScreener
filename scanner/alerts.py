@@ -331,13 +331,17 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
             cid = f"chart{i}"
             images[cid] = png
             src = f"cid:{cid}" if inline == "cid" else "data:image/png;base64," + base64.b64encode(png).decode()
-            charts.append(f'<div style="margin:0 0 18px"><img src="{src}" alt="{html.escape(sym)}" width="680" '
-                          f'style="width:100%;max-width:680px;border:1px solid {B};border-radius:8px;display:block"></div>')
+            charts.append(f'<div style="margin:0 0 18px"><img src="{src}" alt="{html.escape(sym)}" width="720" '
+                          f'style="width:100%;max-width:100%;height:auto;box-sizing:border-box;border:1px solid {B};'
+                          f'border-radius:8px;display:block"></div>')
     if n:
-        body = (f'<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;background:{P};'
+        # tabella e grafici nello stesso contenitore: i grafici prendono sempre la larghezza della tabella
+        body = (f'<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse">'
+                f'<tr><td style="padding:0">'
+                f'<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;background:{P};'
                 f'border:1px solid {B};border-radius:8px">'
-                f'<thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
-                f'<div style="height:22px"></div>{"".join(charts)}')
+                f'<thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></td></tr>'
+                f'<tr><td style="padding:22px 0 0">{"".join(charts)}</td></tr></table>')
         if n > MAX_CHARTS:
             body += f'<p style="color:{T};font-size:12px">Charts shown for the first {MAX_CHARTS} tickers.</p>'
     else:
