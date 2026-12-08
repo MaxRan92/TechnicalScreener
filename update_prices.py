@@ -72,7 +72,8 @@ def archive_tickers(userdata: Path | None, cfg: dict | None = None) -> tuple[lis
     cfg = cfg or load_config()
     _, u_symbols = user_files(userdata)
     univ = data.shares_only(data.load_universe(cfg.get("universe", {})))
-    tickers = list(dict.fromkeys(univ["symbol"].tolist() + u_symbols))
+    from scanner.history import BENCHMARKS
+    tickers = list(dict.fromkeys(univ["symbol"].tolist() + u_symbols + BENCHMARKS))
     print(f"Archivio storico: tutte le azioni USA quotate · titoli: {len(tickers)}")
     return tickers, univ
 

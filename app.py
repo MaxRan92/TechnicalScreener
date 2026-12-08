@@ -1775,9 +1775,22 @@ def sy_stored(user: str, key: str) -> tuple[bytes | None, dict]:
         return None, {}
 
 
+@st.cache_data(show_spinner=False, ttl=12 * 3600)
+def sy_spy_yahoo() -> pd.Series | None:
+    """S&P 500 (SPY, prezzi rettificati come l'archivio) da Yahoo, quando l'archivio non lo contiene ancora."""
+    df = data.download_one("SPY", period="max")
+    return df["Close"] if df is not None and len(df) else None
+
+
 @st.cache_data(show_spinner=False, max_entries=8)
-def sy_backtest(dir_s: str, ver: str, rules_j: str, sample_j: str, port_j: str, one: bool) -> dict:
-    return systematic.backtest(Path(dir_s), json.loads(rules_j), json.loads(sample_j), json.loads(port_j), one)
+def sy_backtest(dir_s: str, ver: str, rules_j: str, sample_j: str, port_j: str, one: bool, arch_stamp: str) -> dict:
+    bench = None
+    try:                                     # S&P 500 (SPY) per i confronti: dall'archivio, altrimenti da Yahoo
+        spy = arch.load("SPY") if arch is not None else None
+        bench = spy["Close"] if spy is not None and len(spy) else sy_spy_yahoo()
+    except Exception:
+        bench = None
+    return systematic.backtest(Path(dir_s), json.loads(rules_j), json.loads(sample_j), json.loads(port_j), one, bench=bench)
 
 
 @st.cache_data(show_spinner=False, max_entries=8)
@@ -2096,9 +2109,14 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
             layers = band + mean + med
             if cdr is not None:
                 layers += alt.Chart(cdr).mark_line(color="#94a3b8", strokeWidth=1.5).encode(x="bar:Q", y="mean:Q")
+            aft = b.get("after") or {}
+            bdr = aft.get("bench_drift")
+            if bdr is not None:
+                layers += alt.Chart(bdr).mark_line(color="#f59e0b", strokeWidth=1.5, strokeDash=[2, 3]).encode(x="bar:Q", y="mean:Q")
             zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="#e2e8f0", opacity=.4).encode(y="y:Q")
             _show(layers + zero, 300)
-            st.caption(t("sy.drift_cap"))
+            st.caption(t("sy.drift_cap") + (" " + t("sy.drift_cap_bench") if bdr is not None else ""))
+            sy_after_table(aft)
     with tabs[3]:
         yr = b["years"]
         if len(yr):
@@ -2170,6 +2188,44 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
             _show(heat + txt, 330)
     with tabs[6]:
         sy_trades(tr, setup_name)
+
+
+def sy_after_table(aft: dict) -> None:
+    """Confronto a 20/60/120 sedute: segnali, ingressi a caso, S&P 500 negli stessi giorni; movimenti estremi."""
+    rows = [("sig", t("sy.a_sig")), ("ctrl", t("sy.a_ctrl")), ("bench_sig", t("sy.a_bench_sig")), ("bench_ctrl", t("sy.a_bench_ctrl"))]
+    data_ = []
+    for k, label in rows:
+        hs = aft.get(k) or {}
+        if not hs or not hs.get(120, {}).get("n"):
+            continue
+        r = {"": label}
+        for h in systematic.HORIZONS:
+            r[t("sy.a_mean_h", h=h)] = hs.get(h, {}).get("mean")
+        r[t("sy.a_median")] = hs[120].get("median")
+        r[t("sy.a_trim")] = hs[120].get("trim")
+        r[t("sy.a_up")] = hs[120].get("up")
+        r["N"] = hs[120].get("n")
+        data_.append(r)
+    if not data_:
+        return
+    df = pd.DataFrame(data_)
+    pctc = {c: st.column_config.NumberColumn(format="percent") for c in df.columns if c not in ("", "N")}
+    st.dataframe(df, hide_index=True, width="stretch", column_config=pctc)
+    if not (aft.get("bench_sig") or {}).get(120, {}).get("n"):
+        st.caption(t("sy.a_no_bench"))
+    else:
+        st.caption(t("sy.a_cap"))
+    with st.expander(t("sy.a_ext")):
+        st.caption(t("sy.a_ext_cap"))
+        c1, c2 = st.columns(2)
+        for col, key, title in ((c1, "ext_ctrl", t("sy.a_ctrl")), (c2, "ext_sig", t("sy.a_sig"))):
+            e = aft.get(key)
+            if e is None or not len(e):
+                continue
+            col.caption(title)
+            col.dataframe(pd.DataFrame({"Ticker": e["symbol"], t("sy.a_date"): [sy_iso(x) for x in e["sig_day"]],
+                                        t("sy.a_move"): e["move"]}), hide_index=True, width="stretch",
+                          column_config={t("sy.a_move"): st.column_config.NumberColumn(format="percent")})
 
 
 def sy_trades(tr: pd.DataFrame, setup_name: str) -> None:
@@ -2337,7 +2393,7 @@ with tab_sys:
             st.html(ui.section(t("sy.results")))
             with st.spinner(""):
                 bt = sy_backtest(str(sy_d), ver, json.dumps(rules, sort_keys=True), json.dumps(sample, sort_keys=True),
-                                 json.dumps(port, sort_keys=True), bool(st.session_state["sy_one"]))
+                                 json.dumps(port, sort_keys=True), bool(st.session_state["sy_one"]), str(stamp_h))
             if bt["stats"].get("n", 0) == 0:
                 st.info(t("sy.no_signals"))
             else:

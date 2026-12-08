@@ -639,6 +639,36 @@ S: dict[str, tuple[str, str]] = {
                      "Andamento medio del prezzo dopo il segnale, a prescindere dalle regole di uscita (event study): verde "
                      "= media, bianco = mediana, fascia = 25°–75° percentile, grigio = ingressi a caso. Una linea sopra quella "
                      "grigia è il vantaggio del setup; dove si appiattisce è una durata naturale del trade."),
+    "sy.drift_cap_bench": ("Amber dotted line: the S&P 500 (SPY) on the same days as the signals.",
+                           "Linea arancione tratteggiata: l'S&P 500 (SPY) negli stessi giorni dei segnali."),
+    "sy.a_sig": ("Setup signals", "Segnali del setup"),
+    "sy.a_ctrl": ("Random entries", "Ingressi a caso"),
+    "sy.a_bench_sig": ("S&P 500 · same days as the signals", "S&P 500 · stessi giorni dei segnali"),
+    "sy.a_bench_ctrl": ("S&P 500 · same days as the random entries", "S&P 500 · stessi giorni degli ingressi a caso"),
+    "sy.a_mean_h": ("Mean {h}", "Media {h}"),
+    "sy.a_median": ("Median 120", "Mediana 120"),
+    "sy.a_trim": ("Mean 120 without extremes", "Media 120 senza estremi"),
+    "sy.a_up": ("% up at 120", "% in rialzo a 120"),
+    "sy.a_move": ("Move at 120", "Variazione a 120"),
+    "sy.a_date": ("Date", "Data"),
+    "sy.a_cap": ("Price change after 20, 60 and 120 sessions, without exit rules. \"Without extremes\" leaves out the 1% "
+                 "most extreme moves on each side. Reading it: random entries vs the S&P 500 on the same days shows how much "
+                 "the archive itself adds (if they are far apart, the archive favours the stocks that went up, or a few extreme "
+                 "moves weigh a lot); signals vs the S&P 500 on the same days separates the choice of the stock from the "
+                 "moment of the market.",
+                 "Variazione del prezzo dopo 20, 60 e 120 sedute, senza regole di uscita. «Senza estremi» esclude l'1% dei "
+                 "movimenti più estremi per lato. Come leggerla: ingressi a caso contro S&P 500 negli stessi giorni mostra "
+                 "quanto aggiunge l'archivio da solo (se sono molto distanti, l'archivio favorisce i titoli saliti, oppure "
+                 "pochi movimenti estremi pesano molto); segnali contro S&P 500 negli stessi giorni separa la scelta del "
+                 "titolo dal momento del mercato."),
+    "sy.a_no_bench": ("S&P 500 comparison not available: SPY is not in the archive and Yahoo did not answer. Try again later.",
+                      "Confronto con l'S&P 500 non disponibile: SPY non è nell'archivio e Yahoo non ha risposto. Riprova più tardi."),
+    "sy.a_ext": ("Largest moves at 120 sessions (check for data errors)", "Movimenti più grandi a 120 sedute (controllo errori nei dati)"),
+    "sy.a_ext_cap": ("The 6 largest rises and falls. A move of several hundred % can be real (a takeover, a biotech) or a "
+                     "data error (a split not adjusted by Yahoo): open the chart of the stock to check.",
+                     "I 6 rialzi e i 6 ribassi più grandi. Un movimento di alcune centinaia di % può essere vero (un'acquisizione, "
+                     "una biotech) o un errore nei dati (uno split non rettificato da Yahoo): apri il grafico del titolo per "
+                     "controllare."),
     "sy.equity_cap": ("Capital {c} → {f} ({r}) in {y} years · CAGR {g} · max drawdown {d} · capital at work {w} on average · "
                       "{k} trades taken, {s} skipped (positions full)",
                       "Capitale {c} → {f} ({r}) in {y} anni · CAGR {g} · drawdown max {d} · capitale al lavoro in media {w} · "

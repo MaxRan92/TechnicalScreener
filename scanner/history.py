@@ -54,6 +54,8 @@ def _download(batch: list[str], start: str) -> dict[str, pd.DataFrame]:
     return out
 
 
+BENCHMARKS = ["SPY", "RSP", "IWM"]               # indici di confronto (S&P 500, S&P 500 equipesato, small cap):
+                                                # nell'archivio solo per i confronti, mai usati come titoli
 RS_MIN_PRICE, RS_MIN_DVOL = 5.0, 10_000_000      # titolo negoziabile: prezzo e controvalore medio (20 sedute)
 
 
@@ -65,6 +67,8 @@ def rs_weekly(prices: dict[str, pd.DataFrame]) -> pd.DataFrame:
     from .setups import rs_scores
     cols = {}
     for sym, df in prices.items():
+        if sym in BENCHMARKS:
+            continue
         if len(df) > 260:
             sc = rs_scores(df, last=len(df)).dropna()
             if len(sc):
@@ -138,6 +142,12 @@ def build(tickers: list[str], out_dir: Path, universe: pd.DataFrame | None = Non
 
 
 # --------------------------------------------------------------------------- lettura
+def read_shard(p: Path) -> pd.DataFrame:
+    """Un gruppo dell'archivio, con il nome del titolo in forma compatta (dizionario) invece che ripetuto riga
+    per riga: molta meno memoria, stessi dati."""
+    return pd.read_parquet(p, read_dictionary=["symbol"])
+
+
 class Archive:
     """Lettura dell'archivio da una cartella. `fetch(name)` (facoltativo) scarica un file mancante
     (versione online: dalla release GitHub) e ritorna True se ora è disponibile."""
@@ -187,9 +197,9 @@ class Archive:
             p = self._path(shard_name(sh))
             if p is None:
                 return None
-            if len(self._shards) >= 4:                     # al massimo 4 gruppi in memoria (~decine di MB)
+            if len(self._shards) >= 3:                     # al massimo 3 gruppi in memoria
                 self._shards.pop(next(iter(self._shards)))
-            self._shards[sh] = pd.read_parquet(p)
+            self._shards[sh] = read_shard(p)
         g = self._shards[sh]
         df = g[g["symbol"] == symbol].drop(columns="symbol").set_index("date").sort_index()
         df.index = pd.DatetimeIndex(df.index)
@@ -205,8 +215,8 @@ class Archive:
         p = self._path(shard_name(i))
         if p is None:
             return
-        g = pd.read_parquet(p)
-        for sym, d in g.groupby("symbol", sort=True):
+        g = read_shard(p)
+        for sym, d in g.groupby("symbol", sort=True, observed=True):
             df = d.drop(columns="symbol").set_index("date").sort_index()
             df.index = pd.DatetimeIndex(df.index)
             yield str(sym), df.astype("float64")

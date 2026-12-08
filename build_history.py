@@ -24,6 +24,7 @@ def main():
                     help="solo i titoli dello scanner (filtri di oggi): più piccolo ma con look-ahead bias")
     args = ap.parse_args()
     tickers, univ = (select_tickers if args.scanner_universe else archive_tickers)(args.userdata)
+    tickers = list(dict.fromkeys(tickers + history.BENCHMARKS))      # indici di confronto (scheda Systematic)
     if args.limit:
         tickers = tickers[:args.limit]
     history.build(tickers, args.out, univ, start=args.start,

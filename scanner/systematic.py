@@ -33,6 +33,7 @@ import pandas as pd
 
 from . import indicators as ind
 from . import setups as _setups
+from .history import BENCHMARKS as BENCH
 from .scan import evaluate, needs_rs, needs_weekly
 
 VERSION = 1
@@ -476,6 +477,9 @@ def run_job(d: Path) -> None:
                 continue
             meta, paths, days = [], [], []
             for sym, df in arch.iter_shard(i):
+                if sym in BENCH:                # indici di confronto: non sono titoli
+                    done += 1
+                    continue
                 if (d / "stop").exists():
                     save(status="stopped")
                     return
@@ -1012,14 +1016,60 @@ def by_year(tr: pd.DataFrame) -> pd.DataFrame:
                          "sum": g.sum().to_numpy()})
 
 
-def drift(path: np.ndarray, bars: int = 120) -> pd.DataFrame:
-    """Andamento medio del prezzo dopo il segnale (chiusura del segnale = 0%): media, mediana, 25°–75°."""
-    bars = min(bars, POST)
-    c = path[:, PRE:PRE + bars + 1, 3].astype(float) - 1.0
+HORIZONS = (20, 60, 120)
+
+
+def drift(c: np.ndarray) -> pd.DataFrame:
+    """Andamento medio del prezzo dopo il segnale. c: (n, barre) variazioni dalla chiusura del segnale
+    (colonna 0 = 0%). Media, mediana, 25°–75° percentile."""
     with warnings.catch_warnings():
         warnings.simplefilter("ignore", RuntimeWarning)
-        return pd.DataFrame({"bar": np.arange(bars + 1), "mean": np.nanmean(c, axis=0), "median": np.nanmedian(c, axis=0),
+        return pd.DataFrame({"bar": np.arange(c.shape[1]), "mean": np.nanmean(c, axis=0), "median": np.nanmedian(c, axis=0),
                              "p25": np.nanpercentile(c, 25, axis=0), "p75": np.nanpercentile(c, 75, axis=0)})
+
+
+def horizon_stats(c: np.ndarray, hs=HORIZONS) -> dict:
+    """A 20/60/120 sedute: media, mediana, media senza l'1% più estremo per lato, quota in rialzo, numero."""
+    out = {}
+    for h in hs:
+        x = c[:, h] if c.shape[1] > h else np.array([])
+        x = x[np.isfinite(x)]
+        if not len(x):
+            out[h] = {"n": 0}
+            continue
+        lo, hi = np.percentile(x, [1, 99])
+        xt = x[(x >= lo) & (x <= hi)]
+        out[h] = {"n": int(len(x)), "mean": float(x.mean()), "median": float(np.median(x)),
+                  "trim": float(xt.mean()) if len(xt) else float("nan"), "up": float((x > 0).mean())}
+    return out
+
+
+def bench_moves(bench: pd.Series | None, days: np.ndarray, bars: int = 120) -> np.ndarray | None:
+    """Variazione dell'indice nelle `bars` sedute dopo ciascun giorno (stessa forma di drift)."""
+    if bench is None or not len(bench) or not len(days):
+        return None
+    bd = bench.index.values.astype("datetime64[D]").astype(np.int64)
+    bc = bench.to_numpy(dtype=float)
+    pos = np.searchsorted(bd, np.asarray(days, np.int64))
+    ok = (pos < len(bd)) & (bd[np.minimum(pos, len(bd) - 1)] == np.asarray(days, np.int64))
+    if not ok.any():
+        return None
+    idx = pos[ok][:, None] + np.arange(bars + 1)[None, :]
+    valid = idx < len(bc)
+    out = np.where(valid, bc[np.minimum(idx, len(bc) - 1)] / bc[pos[ok]][:, None] - 1, np.nan)
+    return out
+
+
+def extremes(c: np.ndarray, rows: pd.DataFrame, h: int = 120, k: int = 6) -> pd.DataFrame:
+    """I movimenti più grandi a h sedute (in alto e in basso): servono a scovare errori nei dati."""
+    if c is None or not len(c) or c.shape[1] <= h:
+        return pd.DataFrame(columns=["symbol", "sig_day", "move"])
+    x = c[:, h]
+    ok = np.flatnonzero(np.isfinite(x))
+    order = ok[np.argsort(x[ok])]
+    pick = list(order[::-1][:k]) + list(order[:k])
+    return pd.DataFrame({"symbol": rows["symbol"].to_numpy()[pick], "sig_day": rows["sig_day"].to_numpy()[pick],
+                         "move": x[pick]})
 
 
 def grid(path: np.ndarray, days: np.ndarray, rules: dict, sls: list[float], tps: list[float],
@@ -1038,7 +1088,7 @@ def grid(path: np.ndarray, days: np.ndarray, rules: dict, sls: list[float], tps:
 # =========================================================================== #
 # Backtest completo (scheda Systematic)
 # =========================================================================== #
-BATCH = 20_000
+BATCH = 5_000                       # trade simulati insieme (memoria: ~90 MB al massimo)
 DRIFT_MAX = 20_000
 
 
@@ -1051,30 +1101,36 @@ def select(meta: pd.DataFrame, sample: dict, ctrl: bool = False) -> pd.DataFrame
     return m.sort_values(["sig_day", "symbol"])
 
 
-def _run(d: Path, sel: pd.DataFrame, rules: dict, drift_rows: int = 0) -> tuple[pd.DataFrame, pd.DataFrame | None]:
-    outs, dpaths = [], []
-    want = set(np.random.default_rng(1).choice(len(sel), size=min(drift_rows, len(sel)), replace=False)) if drift_rows else set()
+def _run(d: Path, sel: pd.DataFrame, rules: dict, drift_rows: int = 0) -> tuple[pd.DataFrame, np.ndarray | None, pd.DataFrame]:
+    """Simulazione a blocchi. Per al massimo `drift_rows` righe a caso tiene anche le variazioni del prezzo
+    nelle 120 sedute dopo il segnale (per il grafico «After the signal»)."""
+    outs, dcl, drows = [], [], []
+    want = (np.sort(np.random.default_rng(1).choice(len(sel), size=min(drift_rows, len(sel)), replace=False))
+            if drift_rows else np.array([], int))
     for a in range(0, len(sel), BATCH):
         part = sel.iloc[a:a + BATCH]
         path, days = load_paths(d, part)
         tr = simulate(path, days, rules)
         tr.index = part.index
         outs.append(tr)
-        if want:
-            take = [j for j in range(len(part)) if a + j in want]
-            if take:
-                dpaths.append(path[take])
+        take = want[(want >= a) & (want < a + len(part))] - a
+        if len(take):
+            dcl.append(path[take, PRE:PRE + HORIZONS[-1] + 1, 3].astype(np.float32) - 1.0)
+            drows.append(part.iloc[take])
     tr = pd.concat(outs) if outs else simulate(np.zeros((0, T, 4), np.float32), np.zeros((0, T), np.int32), rules)
     tr = sel[["symbol", "sig_day", "sig_close"]].join(tr)
-    dr = drift(np.concatenate(dpaths)) if dpaths else None
-    return tr, dr
+    c = np.concatenate(dcl) if dcl else None
+    rows = pd.concat(drows) if drows else sel.iloc[:0]
+    return tr, c, rows
 
 
-def backtest(d: Path, rules: dict, sample: dict, port: dict, one_per: bool = True) -> dict:
-    """Tutto quello che mostra la scheda: trade, statistiche, portafoglio, anni, confronto con ingressi a caso."""
+def backtest(d: Path, rules: dict, sample: dict, port: dict, one_per: bool = True,
+             bench: pd.Series | None = None) -> dict:
+    """Tutto quello che mostra la scheda: trade, statistiche, portafoglio, anni, confronto con ingressi a caso e
+    con l'indice (bench: chiusure dell'S&P 500 se l'archivio lo contiene)."""
     meta = load_meta(d)
     sel = select(meta, sample)
-    tr, dr = _run(d, sel, rules, DRIFT_MAX)
+    tr, sc, srows = _run(d, sel, rules, DRIFT_MAX)
     n_noentry = int((tr["reason"] == 6).sum())
     n_skip = int((tr["reason"] == 7).sum())
     tr = tr[tr["reason"] <= 5]
@@ -1088,11 +1144,18 @@ def backtest(d: Path, rules: dict, sample: dict, port: dict, one_per: bool = Tru
     ctl = select(meta, {**sample, "mode": "all"}, ctrl=True)
     if len(ctl) > DRIFT_MAX:
         ctl = ctl.sample(n=DRIFT_MAX, random_state=1)
-    ctr, cdr = _run(d, ctl, rules, DRIFT_MAX)
+    ctr, cc, crows = _run(d, ctl, rules, DRIFT_MAX)
     ctr = ctr[ctr["reason"] <= 5]
+    bs = bench_moves(bench, srows["sig_day"].to_numpy())          # l'indice negli stessi giorni dei segnali
+    bc = bench_moves(bench, crows["sig_day"].to_numpy())          # e degli ingressi a caso
+    dr, cdr = (drift(sc) if sc is not None else None), (drift(cc) if cc is not None else None)
+    after = {"sig": horizon_stats(sc) if sc is not None else {}, "ctrl": horizon_stats(cc) if cc is not None else {},
+             "bench_sig": horizon_stats(bs) if bs is not None else {}, "bench_ctrl": horizon_stats(bc) if bc is not None else {},
+             "bench_drift": drift(bs) if bs is not None else None,
+             "ext_ctrl": extremes(cc, crows), "ext_sig": extremes(sc, srows)}
     pargs = (port.get("capital", 10_000), int(port.get("max_pos", 10)), port.get("size", 0.10))
     return {"trades": tr, "stats": stats(tr), "port": portfolio(tr, *pargs), "mc": portfolio_mc(tr, *pargs),
-            "years": by_year(tr), "drift": dr, "ctrl_stats": stats(ctr), "ctrl_drift": cdr,
+            "years": by_year(tr), "drift": dr, "ctrl_stats": stats(ctr), "ctrl_drift": cdr, "after": after,
             "n_in_range": len(sel), "n_noentry": n_noentry, "n_skip": n_skip, "dropped": dropped,
             "n_symbols": int(tr["symbol"].nunique()) if len(tr) else 0}
 
