@@ -277,8 +277,40 @@ setups:
   description: Liquid stocks that have moved sideways for at least a year in a well-defined
     range and are now at the top of the base, or have just broken out, with RSI just
     crossing Overbought
+- name: RSI bullish divergence
+  description: 'After a decline, price makes a lower low while the 14-day RSI makes
+    a higher low (first low in oversold territory, RSI ≤ 40). Momentum is fading on
+    the downside: a possible reversal.'
+  tags:
+  - Daily
+  - Divergence
+  - Reversal
+  pattern: rsi_divergence
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 300
+  conditions:
+  - type: rsi_divergence
+    params:
+      kind: bullish
+      timeframe: D
+      rsi_length: 14
+      pivot_bars: 3
+      min_gap: 5
+      max_gap: 60
+      within_bars: 10
+      rsi_zone: 40.0
+      min_rsi_diff: 2.0
+      confirm: false
+  sort_by: div_age
+  sort_ascending: true
+  enabled: false
 seeded_templates:
 - Bull flag
 - Pullback to the 50-day in an uptrend
+- RSI bullish divergence
 - Relative strength leaders
 - Volatility contraction (VCP)
