@@ -11,7 +11,7 @@ from .setups import CONDITION_LABELS, CONDITIONS, PARAM_SPECS
 from .i18n import pick
 
 # Condizione "principale" di un setup (decide disegno, tag e descrizione predefinita): la prima in quest'ordine
-ORDER = ["lateral_base", "weekly_channel", "flag", "volatility_contraction", "gap", "relative_strength",
+ORDER = ["lateral_base", "weekly_channel", "rsi_divergence", "flag", "volatility_contraction", "gap", "relative_strength",
          "moving_average", "new_high_low", "near_52w_high", "performance", "rsi", "ma_cross", "volume_surge",
          "above_sma"]
 
@@ -28,6 +28,7 @@ DESCRIPTIONS = {
     "volume_surge": "Unusual volume compared with the 50-day average.",
     "above_sma": "Price above its moving average.",
     "flag": "A sharp advance (the pole) followed by a short, shallow pullback (the flag), with the price close to the peak.",
+    "rsi_divergence": "Price makes a lower low while RSI makes a higher low (bullish), or a higher high with a lower RSI high (bearish): momentum is fading against the move.",
     "volatility_contraction": "Volatility drying up: the daily range shrinks and the price trades in a tight band.",
     "gap": "A recent price gap that is still open.",
     "moving_average": "Price in a defined position relative to a moving average.",
@@ -45,6 +46,7 @@ TAGS = {
     "volume_surge": ["Daily", "Volume"],
     "above_sma": ["Daily", "Trend"],
     "flag": ["Daily", "Flag", "Momentum"],
+    "rsi_divergence": ["Daily", "Divergence", "Reversal"],
     "volatility_contraction": ["Daily", "Contraction"],
     "gap": ["Daily", "Gap"],
     "moving_average": ["Trend", "Moving average"],
@@ -106,6 +108,18 @@ _TH = {
         '<path d="M160 18 L240 30" stroke="#f59e0b" stroke-width="1.4"/><path d="M168 34 L240 46" stroke="#2dd4bf" stroke-width="1.4"/>'
         '<path d="M236 36 L250 16" stroke="#e2e8f0" stroke-width="2" stroke-dasharray="3 3"/>'
         '<path d="M118 100 L118 88 M164 100 L164 88" stroke="#e2e8f0" stroke-width="1" opacity="0.5"/>'),
+    "rsi_divergence": (
+        '<path d="M8 10 L24 20 L34 16 L50 34 L62 28 L74 46 L84 40 L96 56 L108 50 L118 44 L130 52 L144 62 L156 58 '
+        'L168 64 L176 60 L186 54 L200 40 L214 30 L230 22 L250 14" fill="none" stroke="#e2e8f0" stroke-width="1.8" '
+        'stroke-linejoin="round" stroke-linecap="round"/>'
+        '<path d="M96 56 L170 66" stroke="#facc15" stroke-width="1.4"/>'
+        '<circle cx="96" cy="56" r="4" fill="none" stroke="#facc15" stroke-width="1.4"/>'
+        '<circle cx="168" cy="64" r="4" fill="none" stroke="#facc15" stroke-width="1.4"/>'
+        '<path d="M0 74 H260" stroke="#1f2a3d" stroke-width="1"/>'
+        '<path d="M8 80 L30 86 L50 96 L70 92 L92 102 L104 96 L120 88 L140 94 L160 99 L170 96 L186 88 L210 82 L250 78" '
+        'fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-linejoin="round"/>'
+        '<path d="M92 102 L162 98" stroke="#facc15" stroke-width="1.4"/>'
+        '<path d="M0 101 H260" stroke="#facc15" stroke-width=".8" stroke-dasharray="3 3" opacity=".6"/>'),
     "volatility_contraction": (
         '<path d="M10 60 L30 20 L50 92 L72 30 L94 84 L116 40 L136 74 L156 48 L174 66 L190 54 L204 62 L216 56 L228 60 L238 57 L250 30" '
         'fill="none" stroke="#e2e8f0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
@@ -344,3 +358,17 @@ def seed_templates(cfg: dict) -> bool:
     if changed:
         cfg["seeded_templates"] = sorted(seeded)
     return changed
+
+
+TEMPLATES.append(
+    {"name": "RSI bullish divergence",
+     "description": "After a decline, price makes a lower low while the 14-day RSI makes a higher low (first low "
+                    "in oversold territory, RSI ≤ 40). Momentum is fading on the downside: a possible reversal.",
+     "tags": ["Daily", "Divergence", "Reversal"], "pattern": "rsi_divergence",
+     "filters": dict(_LIQ),
+     "conditions": [
+         {"type": "rsi_divergence", "params": {"kind": "bullish", "timeframe": "D", "rsi_length": 14, "pivot_bars": 3,
+                                               "min_gap": 5, "max_gap": 60, "within_bars": 10, "rsi_zone": 40.0,
+                                               "min_rsi_diff": 2.0, "confirm": False}},
+     ],
+     "sort_by": "div_age", "sort_ascending": True})

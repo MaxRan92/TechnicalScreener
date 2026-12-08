@@ -12,9 +12,9 @@ from . import indicators as ind
 from . import setups as _setups
 from .scan import evaluate, needs_rs
 
-BEFORE = 500          # sedute mostrate prima del caso (circa 2 anni)
+BEFORE = 10_000       # sedute disponibili prima del caso: tutto lo storico (il grafico si apre sull'ultimo anno)
 MIN_BEFORE = 260      # storico minimo prima del caso
-AFTER = 500           # sedute disponibili dopo il caso per "Next day" (circa 2 anni)
+AFTER = 10_000        # sedute disponibili dopo il caso per "Next day": fino all'ultimo dato
 MIN_AFTER = 60
 FAKE_T0 = 946_684_800_000      # 2000-01-01 in ms: le candele hanno date finte, una al giorno
 DAY_MS = 86_400_000
@@ -158,11 +158,11 @@ def episode(archive, symbol: str, daily: pd.DataFrame, pos: int, metrics: dict |
     b = min(len(daily), pos + 1 + AFTER)
     w = daily.iloc[a:b]
     k = 100.0 / float(daily["Close"].iloc[pos])
-    pre_vol = w["Volume"].iloc[: pos - a + 1]
+    pre_vol = w["Volume"].iloc[max(0, pos - a - 249): pos - a + 1]     # volumi relativi all'ultimo anno
     vk = 1_000_000.0 / max(float(pre_vol[pre_vol > 0].mean() if (pre_vol > 0).any() else 1.0), 1e-9)
     o, h, l, c, v = (w[x].to_numpy() for x in ("Open", "High", "Low", "Close", "Volume"))
-    candles = [[FAKE_T0 + j * DAY_MS, round(o[j] * k, 4), round(h[j] * k, 4), round(l[j] * k, 4),
-                round(c[j] * k, 4), round(float(v[j]) * vk)] for j in range(len(w))]
+    candles = [[FAKE_T0 + j * DAY_MS, round(o[j] * k, 3), round(h[j] * k, 3), round(l[j] * k, 3),
+                round(c[j] * k, 3), round(float(v[j]) * vk)] for j in range(len(w))]
     levels = []
     for key, kind in LEVEL_KEYS.items():
         val = (metrics or {}).get(key)

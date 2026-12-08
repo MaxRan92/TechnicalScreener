@@ -168,10 +168,11 @@ Besides lateral base, weekly channel, 52-week high, moving average and volume su
 | New high / low | new N-bar high or low made in the last few bars |
 | Gap | up/down gap in the last N days, with volume, still open |
 | Flag after a strong advance | pole of at least X% followed by a short, shallow flag near the peak |
+| RSI divergence | bullish: price lower low with RSI higher low (bearish: higher high with lower RSI high), swing points N bars each side, optional oversold zone and confirmation |
 
 Every condition has a **NOT** switch to exclude the stocks that meet it.
-Four ready-made examples are added once to each library (and are always available from **New setup → From a template**):
-pullback to the 50-day, volatility contraction (VCP), relative strength leaders, bull flag. They start with “Include in Run all” off.
+Five ready-made examples are added once to each library (and are always available from **New setup → From a template**):
+pullback to the 50-day, volatility contraction (VCP), relative strength leaders, bull flag, RSI bullish divergence. They start with “Include in Run all” off.
 
 
 ## Training

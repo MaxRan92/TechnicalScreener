@@ -32,6 +32,19 @@ def high_52w(daily: pd.DataFrame, use_close: bool = False) -> float:
 # Canale di prezzo su base settimanale
 # --------------------------------------------------------------------------- #
 @dataclass
+class Divergence:
+    """Divergenza tra prezzo e RSI: due minimi (rialzista) o due massimi (ribassista) del prezzo."""
+    kind: str               # "bullish" | "bearish"
+    t1: pd.Timestamp
+    p1: float
+    r1: float
+    t2: pd.Timestamp
+    p2: float
+    r2: float
+    timeframe: str = "D"
+
+
+@dataclass
 class Channel:
     weeks: int            # durata del canale (settimane)
     slope_annual: float   # pendenza annualizzata (0.20 = +20%/anno)

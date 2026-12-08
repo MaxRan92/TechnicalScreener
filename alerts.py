@@ -95,9 +95,12 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
 
     from .setups import _rsi
 
-    wall = ind.to_weekly(daily)
-    rsi = _rsi(wall["Close"], 14).tail(weeks)
-    w = wall.tail(weeks)
+    # divergenza giornaliera: ultimi ~6 mesi in giornaliero, così si vedono i due minimi e l'RSI corrispondente
+    daily_mode = isinstance(overlay, ind.Divergence) and overlay.timeframe == "D"
+    wall = daily if daily_mode else ind.to_weekly(daily)
+    n_bars = 130 if daily_mode else weeks
+    rsi = _rsi(wall["Close"], 14).tail(n_bars)
+    w = wall.tail(n_bars)
     fig, (ax, axv, axr) = plt.subplots(3, 1, figsize=(10, 6.2), dpi=100, sharex=True,
                                        gridspec_kw={"height_ratios": [3.3, 0.9, 1.1], "hspace": 0.06})
     bg = "#0b1120"
@@ -112,6 +115,20 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
         lo, hi = sorted((r.Open, r.Close))
         ax.add_patch(matplotlib.patches.Rectangle((i - 0.33, lo), 0.66, max(hi - lo, (r.High - r.Low) * 0.01 + 1e-9),
                                                   color=c))
+    if isinstance(overlay, ind.Divergence):
+        def _xi(ts):
+            pos = w.index.searchsorted(pd.Timestamp(ts))
+            return min(max(int(pos), 0), len(w) - 1)
+        x1, x2 = _xi(overlay.t1), _xi(overlay.t2)
+        ax.plot([x1, x2], [overlay.p1, overlay.p2], color="#facc15", linewidth=1.6)
+        for xx, yy in ((x1, overlay.p1), (x2, overlay.p2)):
+            ax.plot([xx], [yy], marker="o", markersize=9, markerfacecolor="none", markeredgecolor="#facc15", markeredgewidth=1.4)
+        ax.text(x2, overlay.p2, "  " + ("LL" if overlay.kind == "bullish" else "HH"), color="#facc15", fontsize=9,
+                fontweight="bold", va="top" if overlay.kind == "bullish" else "bottom")
+        if daily_mode:     # la stessa linea sull'RSI: minimo più alto (rialzista) / massimo più basso (ribassista)
+            axr.plot([x1, x2], [overlay.r1, overlay.r2], color="#facc15", linewidth=1.6)
+            for xx, yy in ((x1, overlay.r1), (x2, overlay.r2)):
+                axr.plot([xx], [yy], marker="o", markersize=8, markerfacecolor="none", markeredgecolor="#facc15", markeredgewidth=1.3)
     if isinstance(overlay, ind.Base):
         for val, col, ls, lab in ((overlay.resistance, "#f59e0b", "-", "Resistance"),
                                   (overlay.support, "#2dd4bf", "-", "Support"),
@@ -141,7 +158,7 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
     axr.text(0.005, 0.95, f"RSI 14  {last_rsi:.1f}", transform=axr.transAxes, color="#a78bfa", fontsize=8,
              va="top", fontweight="bold", bbox={"facecolor": bg, "edgecolor": "none", "pad": 1.5})
     axr.set_xticks(list(range(0, len(w), step)))
-    axr.set_xticklabels([w.index[i].strftime("%b %y") for i in range(0, len(w), step)])
+    axr.set_xticklabels([w.index[i].strftime("%d %b" if daily_mode else "%b %y") for i in range(0, len(w), step)])
     for a_ in (ax, axv, axr):
         a_.tick_params(colors="#e2e8f0", labelsize=8.5)
         a_.yaxis.tick_right()
@@ -149,7 +166,7 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
             s.set_color("#1f2a3d")
         a_.grid(color="#152033", linewidth=0.6)
     title = f"{symbol}  {name}" if name and name != symbol else symbol
-    ax.set_title(f"{title}   ·   weekly   ·   last {last:,.2f}", color="#e2e8f0", fontsize=11, loc="left",
+    ax.set_title(f"{title}   ·   {'daily' if daily_mode else 'weekly'}   ·   last {last:,.2f}", color="#e2e8f0", fontsize=11, loc="left",
                  fontweight="bold")
     fig.subplots_adjust(left=0.02, right=0.93, top=0.94, bottom=0.06)
     buf = io.BytesIO()

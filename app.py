@@ -140,7 +140,19 @@ def compute_overlay(daily: pd.DataFrame, setup: dict):
         return ind.longest_base(weekly, conds["lateral_base"])
     if "weekly_channel" in conds:
         return ind.longest_channel(weekly, conds["weekly_channel"])
+    if "rsi_divergence" in conds:
+        from scanner.setups import CONDITIONS as _C
+        ok_, m_ = _C["rsi_divergence"](daily, weekly, conds["rsi_divergence"])
+        return m_.get("_overlay") if ok_ else None
     return None
+
+
+def default_tf(setup: dict | None) -> str:
+    """Timeframe con cui aprire il grafico: settimanale per basi e canali, giornaliero per gli altri setup."""
+    types = {c["type"] for c in (setup or {}).get("conditions", [])}
+    if not types or types & {"lateral_base", "weekly_channel"}:
+        return "W"
+    return "D"
 
 
 # --------------------------------------------------------------------------- #
@@ -629,7 +641,8 @@ def show_results(res: pd.DataFrame, prices: dict | None, key: str, res_setup: di
     ov = row.get("_overlay") if "_overlay" in res else None
     if (ov is None or (isinstance(ov, float) and pd.isna(ov))) and daily is not None and len(daily):
         ov = compute_overlay(daily, res_setup)
-    live_chart(daily, sym, row.get("name", ""), ov, key, setup_name=res_setup.get("name", ""))
+    live_chart(daily, sym, row.get("name", ""), ov, key, setup_name=res_setup.get("name", ""),
+               tf_default=default_tf(res_setup))
 
 
 # --------------------------------------------------------------------------- #
@@ -995,13 +1008,17 @@ with tab_chart:
                     st.caption(t("ch.base", w=ch.weeks, since=fmt_date(str(ch.start.date())), res=f"{ch.resistance:.2f}",
                                  dist=f"{ch.dist_to_res:+.1%}", sup=f"{ch.support:.2f}", depth=f"{ch.depth_pct:.0%}",
                                  rt=ch.res_touches, stt=ch.sup_touches, tgt=f"{ch.target:.2f}"))
-                elif ch is not None:
+                elif isinstance(ch, ind.Divergence):
+                    st.caption(t("ch.div_" + ch.kind, d1=fmt_date(str(ch.t1.date())), p1=f"{ch.p1:.2f}", r1=f"{ch.r1:.0f}",
+                                 d2=fmt_date(str(ch.t2.date())), p2=f"{ch.p2:.2f}", r2=f"{ch.r2:.0f}"))
+                elif isinstance(ch, ind.Channel):
                     st.caption(t("ch.channel", w=ch.weeks, slope=f"{ch.slope_annual:+.0%}", width=f"{ch.width_pct:.0%}",
                                  pos=f"{ch.position:.2f}"))
                 else:
                     st.caption(t("ch.none"))
 
-            live_chart(daily, tk, symbol_name(tk), ch, "single", setup_name=setup["name"], before_chart=base_caption)
+            live_chart(daily, tk, symbol_name(tk), ch, "single", setup_name=setup["name"], before_chart=base_caption,
+                       tf_default=default_tf(setup))
 
 # --------------------------------------------------------------------------- #
 # Scheda Grafici salvati

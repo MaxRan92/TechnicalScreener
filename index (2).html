@@ -10,6 +10,8 @@
   #top { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 10px; border-bottom: 1px solid #1f2a3d; background: #0f1729; }
   #title { font-weight: 800; font-size: 13px; letter-spacing: .04em; white-space: nowrap; }
   #title small { font-weight: 500; color: #e2e8f0; margin-left: 8px; letter-spacing: 0; }
+  #bal { font-size: 12.5px; font-weight: 700; margin-left: 14px; padding: 4px 10px; border-radius: 5px; border: 1px solid #1f2a3d; background: #131c2e; white-space: nowrap; }
+  .sizeLbl { font-size: 12px; display: flex; justify-content: space-between; margin-top: 4px; }
   #spacer { flex: 1; }
   .btn { height: 30px; padding: 0 12px; border-radius: 5px; font-weight: 700; font-size: 12px; letter-spacing: .03em;
          cursor: pointer; font-family: inherit; white-space: nowrap; border: 1px solid #1f2a3d; background: #131c2e; color: #e2e8f0; }
@@ -76,7 +78,7 @@
 <body>
 <div id="frame">
   <div id="top">
-    <span id="title"></span><span id="spacer"></span>
+    <span id="title"></span><span id="bal"></span><span id="spacer"></span>
     <span id="chips"></span>
     <button id="revealBtn" class="btn"></button>
     <button id="newBtn" class="btn primary"></button>
@@ -112,7 +114,8 @@ const ST = {
 };
 
 const T = {
-  en: { newChart: "New chart", reveal: "Close & reveal", hideReveal: "Hide", saveChart: "Save to Saved charts",
+  en: { size: "Size", ofAccount: "of the account", balance: "Balance", posValue: "Position", riskUsd: "at risk",
+        newChart: "New chart", reveal: "Close & reveal", hideReveal: "Hide", saveChart: "Save to Saved charts",
         ended: "Trading on this chart is closed: the ticker has been revealed. Review it, save it or open a new chart.",
         review: "Trade review", fsOn: "Expand to the whole window (Esc to exit)", fsOff: "Exit full window (Esc)",
         saving: "Saving…", saved: "Saved in Saved charts", r_reveal: "closed at reveal", next: "Next day", next5: "+5 days", ff: "Fast-forward to exit",
@@ -131,7 +134,8 @@ const T = {
         e_limside: "A buy limit must be below the current price, a sell limit above.",
         r_stop: "stop", r_target: "target", r_manual: "closed", r_end: "end of data", r_gap: "gap",
         long: "Long", short: "Short", tools: { cursor: "Cursor", segment: "Trend line", ray: "Ray", hline: "Horizontal line", channel: "Channel", clear: "Clear drawings" } },
-  it: { newChart: "Nuovo grafico", reveal: "Chiudi e svela", hideReveal: "Nascondi", saveChart: "Salva in Grafici salvati",
+  it: { size: "Dimensione", ofAccount: "del conto", balance: "Saldo", posValue: "Posizione", riskUsd: "a rischio",
+        newChart: "Nuovo grafico", reveal: "Chiudi e svela", hideReveal: "Nascondi", saveChart: "Salva in Grafici salvati",
         ended: "Il trading su questo grafico è chiuso: il ticker è stato svelato. Rivedilo, salvalo o apri un nuovo grafico.",
         review: "Revisione del trade", fsOn: "Allarga a tutta la finestra (Esc per uscire)", fsOff: "Esci da tutta finestra (Esc)",
         saving: "Salvataggio…", saved: "Salvato in Grafici salvati", r_reveal: "chiuso allo svelamento", next: "Giorno dopo", next5: "+5 giorni", ff: "Avanti fino all'uscita",
@@ -190,6 +194,12 @@ function dragEnd() { $("chart").classList.remove("grabbing"); return false; }
 
 // ------------------------------------------------------------------ Stato
 let args = null, ep = null, chart = null, cur = 0, renderedId = null, revealed = false, ended = false, reviewMode = false;
+let balance0 = 10000;  // saldo del conto all'apertura di questo grafico (le operazioni qui lo aggiornano)
+let sizePct = 100;
+try { sizePct = +localStorage.getItem("pb_trainer_size") || 100; } catch (e) {}
+const usd = v => (v < 0 ? "−$" : "$") + Math.abs(v).toLocaleString("en-US", { maximumFractionDigits: 0 });
+const usdS = v => (v >= 0 ? "+" : "") + usd(v);
+const balNow = () => balance0 + trades.reduce((a, t) => a + (+t.pnl_usd || 0), 0);
 let pf = 1;           // fattore prezzi: 1 = riscalati (100), 1/scala = prezzi veri (dopo lo svelamento)
 let full = false;
 let side = "buy", otype = "market";
@@ -461,7 +471,9 @@ function step() {
 
 function openPos(o, px) {
   const risk = Math.abs(px - o.sl) || Math.abs(px) * 0.0001;
-  pos = { side: o.side, type: o.type, entry: px, sl: o.sl, tp: o.tp, sl0: o.sl, tp0: o.tp, risk, entryIdx: cur, closeReq: false, mfe: 0, mae: 0 };
+  const size = o.size || sizePct, notional = balNow() * size / 100;
+  pos = { side: o.side, type: o.type, entry: px, sl: o.sl, tp: o.tp, sl0: o.sl, tp0: o.tp, risk, entryIdx: cur, closeReq: false, mfe: 0, mae: 0,
+          size, notional, qty: notional / px };
   order = null;
 }
 
@@ -473,6 +485,9 @@ function closePos(x) {
     tp_final: pos.tp == null ? null : round(pos.tp), r: round(pnl / pos.risk), pct: round(pnl / pos.entry * 100),
     days: cur - pos.entryIdx, reason: x.reason, gap: !!x.gap, entry_bar: pos.entryIdx - ep.start, exit_bar: cur - ep.start,
     mfe_r: round(pos.mfe), mae_r: round(pos.mae),
+    size_pct: pos.size, notional: Math.round(pos.notional * 100) / 100,
+    pnl_usd: Math.round(pos.qty * pnl * 100) / 100,
+    balance_after: Math.round((balNow() + pos.qty * pnl) * 100) / 100,
   };
   trades.push(t);
   pos = null;
@@ -480,10 +495,17 @@ function closePos(x) {
 }
 const round = v => Math.round(v * 10000) / 10000;
 
+// In tutta finestra i trade chiusi non vengono mandati subito all'app: ogni invio la fa ricaricare e la pagina
+// sotto lampeggerebbe sopra il grafico. Partono all'uscita dalla tutta finestra (o con Nuovo grafico / Salva).
+let pendingReport = false;
 function report(action) {
+  if (action === "trades" && full) { pendingReport = true; return; }
+  pendingReport = false;
   nonce += 1;
   ST.value({ action, nonce, episode: ep.id, trades });
 }
+function flushReport() { if (pendingReport) report("trades"); }
+window.addEventListener("pagehide", () => { if (pendingReport) { full = false; flushReport(); } });
 
 // ------------------------------------------------------------------ Pannello ordine / posizione
 let drafts = {};    // valori digitati ma non ancora inviati (per lato)
@@ -560,7 +582,19 @@ function riskLine(o, inPos) {
   if (!(o.sl > 0) || !(ref > 0)) return "";
   const r = Math.abs(ref - o.sl) / ref * 100;
   const rr = o.tp != null ? Math.abs(o.tp - ref) / Math.abs(ref - o.sl) : null;
-  return `<div class="info muted">${L.risk}: <b>${r.toFixed(1)}%</b>${rr != null ? ` · ${L.rr}: <b>${rr.toFixed(1)}</b>` : ""}</div>`;
+  const notional = inPos ? pos.notional : balNow() * (o.size || sizePct) / 100, riskUsd = notional * r / 100;
+  return `<div class="info muted">${L.posValue} <b>${usd(notional)}</b> · <b class="neg">${usd(riskUsd)}</b> ${L.riskUsd} ` +
+         `(${(riskUsd / balNow() * 100).toFixed(1)}% ${L.ofAccount})<br>${L.risk}: <b>${r.toFixed(1)}%</b>` +
+         `${rr != null ? ` · ${L.rr}: <b>${rr.toFixed(1)}</b>` : ""}</div>`;
+}
+// selettore della dimensione: 10–100% del conto, a passi del 10%
+function sizeRow(val) {
+  return `<div class="sizeLbl"><span>${L.size}</span><b id="sizeLbl">${val}% · ${usd(balNow() * val / 100)}</b></div>` +
+         `<input type="range" id="sizeR" min="10" max="100" step="10" value="${val}" style="--c:#2dd4bf">`;
+}
+function bindSize(onChange) {
+  const r = $("sizeR"); if (!r) return;
+  r.oninput = () => { $("sizeLbl").textContent = `${r.value}% · ${usd(balNow() * r.value / 100)}`; onChange(+r.value); updateRisk(); };
 }
 
 function renderTicket(rebuildInputs = true) {
@@ -576,13 +610,14 @@ function renderTicket(rebuildInputs = true) {
     if (rebuildInputs) box.innerHTML =
       `<div class="h">${L.position}</div>` +
       `<div class="info"><b class="${L_ ? "pos" : "neg"}">${L_ ? L.long : L.short}</b> · ${L.entry} <b>${fmt(pos.entry)}</b> · ${L.days} <b id="pDays"></b></div>` +
+      `<div class="info muted">${L.size} ${pos.size}% · ${L.posValue} ${usd(pos.notional)}</div>` +
       `<div class="info">${L.unreal}: <b id="pPnl"></b></div>` +
       inputRow("inSl", L.sl, "#ef4444", pos.sl) + inputRow("inTp", L.tp, "#22c55e", pos.tp, L.optional) +
       `<div id="riskInfo"></div><div class="err" id="err"></div>` +
       `<div class="actions"><button class="btn ${pos.closeReq ? "" : "sell"}" id="closeBtn">${pos.closeReq ? L.undoClose : L.closeNext}</button></div>` +
       (pos.closeReq ? `<div class="err">${L.closing}</div>` : "");
     $("pDays").textContent = cur - pos.entryIdx;
-    const pe = $("pPnl"); pe.textContent = `${fmtR(r)} (${(pnl / pos.entry * 100 >= 0 ? "+" : "") + (pnl / pos.entry * 100).toFixed(1)}%)`;
+    const pe = $("pPnl"); pe.textContent = `${usdS(pos.qty * pnl)} · ${fmtR(r)} (${(pnl / pos.entry * 100 >= 0 ? "+" : "") + (pnl / pos.entry * 100).toFixed(1)}%)`;
     pe.className = r >= 0 ? "pos" : "neg";
     if (rebuildInputs) {
       bindLevel("inSl", "sl"); bindLevel("inTp", "tp"); updateRisk();
@@ -598,10 +633,12 @@ function renderTicket(rebuildInputs = true) {
       `${o.type === "market" ? ` <span class="muted">(${L.marketHint})</span>` : ""}</div>` +
       (o.type !== "market" ? inputRow("inPx", L.entryPrice, "#2dd4bf", o.price) : "") +
       inputRow("inSl", L.sl, "#ef4444", o.sl) + inputRow("inTp", L.tp, "#22c55e", o.tp, L.optional) +
+      sizeRow(o.size || sizePct) +
       `<div id="riskInfo"></div><div class="err" id="err"></div>` +
       `<div class="actions"><button class="btn" id="cancelBtn">${L.cancel}</button></div>`;
     if (rebuildInputs) {
       bindLevel("inPx", "price"); bindLevel("inSl", "sl"); bindLevel("inTp", "tp"); updateRisk();
+      bindSize(v => { order.size = v; });
       $("cancelBtn").onclick = () => { order = null; renderTicket(); redrawLines(); };
     }
     return;
@@ -614,11 +651,13 @@ function renderTicket(rebuildInputs = true) {
     `<div class="seg">${["market", "stop", "limit"].map(k => `<button class="t ${otype === k ? "on" : ""}" data-t="${k}">${L[k]}</button>`).join("")}</div>` +
     (otype === "market" ? `<div class="info muted">${L.marketHint}</div>` : inputRow("inPx", L.entryPrice, "#2dd4bf", d.price)) +
     inputRow("inSl", L.sl, "#ef4444", d.sl) + inputRow("inTp", L.tp, "#22c55e", d.tp, L.optional) +
+    sizeRow(sizePct) +
     `<div id="riskInfo"></div><div class="err" id="err"></div>` +
     `<div class="actions"><button class="btn ${side === "buy" ? "buy" : "sell"}" id="placeBtn" ${cur >= ep.candles.length - 1 ? "disabled" : ""}>${L.place}</button></div>`;
   box.querySelectorAll("[data-s]").forEach(b => b.onclick = () => { saveDraft(); side = b.dataset.s; drafts[side] = null; renderTicket(); redrawLines(); });
   box.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { otype = b.dataset.t; drafts[side] = null; renderTicket(); redrawLines(); });
   bindLevel("inPx", "price"); bindLevel("inSl", "sl"); bindLevel("inTp", "tp"); updateRisk();
+  bindSize(v => { sizePct = v; try { localStorage.setItem("pb_trainer_size", v); } catch (e) {} });
   $("placeBtn").onclick = () => {
     const n = readOrder(side, otype); const e = validate(n);
     if (e) { $("err").textContent = e; return; }
@@ -628,17 +667,17 @@ function renderTicket(rebuildInputs = true) {
 
 function readOrder(s, t) {
   const g = id => { const el = $(id); if (!el) return null; const v = el.value.trim(); return v === "" ? null : parseFloat(v); };
-  return { side: s, type: t, price: t === "market" ? null : g("inPx"), sl: g("inSl"), tp: g("inTp") };
+  return { side: s, type: t, price: t === "market" ? null : g("inPx"), sl: g("inSl"), tp: g("inTp"), size: sizePct };
 }
 
 function renderTrades() {
   $("tradesTitle").textContent = L.trades;
   if (!trades.length) { $("trades").innerHTML = `<div class="muted">${L.none}</div>`; return; }
-  const tot = trades.reduce((s, t) => s + t.r, 0);
+  const tot = trades.reduce((s, t) => s + t.r, 0), totU = trades.reduce((s, t) => s + (+t.pnl_usd || 0), 0);
   $("trades").innerHTML = trades.map((t, k) =>
-    `<div class="t"><span>${k + 1}. ${t.side === "buy" ? L.long : L.short} · ${t.days} ${L.days.toLowerCase()} · ${L["r_" + t.reason]}${t.gap ? " (" + L.r_gap + ")" : ""}</span>` +
-    `<b class="${t.r >= 0 ? "pos" : "neg"}">${fmtR(t.r)}</b></div>`).join("") +
-    `<div class="t"><span><b>${L.total}</b></span><b class="${tot >= 0 ? "pos" : "neg"}">${fmtR(tot)}</b></div>`;
+    `<div class="t"><span>${k + 1}. ${t.side === "buy" ? L.long : L.short} ${t.size_pct || 100}% · ${t.days} ${L.days.toLowerCase()} · ${L["r_" + t.reason] || t.reason}${t.gap ? " (" + L.r_gap + ")" : ""}</span>` +
+    `<b class="${t.r >= 0 ? "pos" : "neg"}">${usdS(+t.pnl_usd || 0)} <span class="muted">${fmtR(t.r)}</span></b></div>`).join("") +
+    `<div class="t"><span><b>${L.total}</b></span><b class="${totU >= 0 ? "pos" : "neg"}">${usdS(totU)} <span class="muted">${fmtR(tot)}</span></b></div>`;
 }
 
 function renderReveal() {
@@ -659,7 +698,12 @@ function renderBottom() {
   $("ffBtn").disabled = end || !(pos || order) || ended;
 }
 
+function renderBalance() {
+  const b = balNow(), d = b - balance0;
+  $("bal").innerHTML = `${L.balance} ${usd(b)}` + (Math.abs(d) >= 0.5 ? ` <span class="${d >= 0 ? "pos" : "neg"}">${usdS(d)}</span>` : "");
+}
 function refresh() {
+  renderBalance();
   renderTicket(); renderTrades(); renderReveal(); renderBottom(); redrawLines(); redrawMarks();
 }
 
@@ -709,8 +753,10 @@ function renderTools() {
 function start(a) {
   ep = a.episode; cur = ep.start; order = null; pos = null; trades = []; revealed = false; ended = false; drafts = {};
   side = "buy"; otype = "market"; pf = 1; reviewMode = !!a.review;
+  balance0 = +a.balance || 10000;
   if (a.review) {                 // revisione: trade già fatti, ticker svelato, prezzi veri
     trades = a.review.trades || [];
+    if (trades.length) balance0 = (+trades[0].balance_after || balance0) - (+trades[0].pnl_usd || 0);
     const lastExit = trades.reduce((m, t) => Math.max(m, t.exit_bar), 0);
     cur = Math.min(ep.candles.length - 1, ep.start + lastExit + 30);
     revealed = true; ended = true; pf = ep.scale ? 1 / ep.scale : 1;
@@ -781,12 +827,13 @@ function setFull(on) {
     let st = pd.getElementById("pb-full-window");
     if (on && !st) {
       st = pd.createElement("style"); st.id = "pb-full-window";
-      st.textContent = 'section[data-testid="stSidebar"], header[data-testid="stHeader"], [data-testid="stSidebarCollapsedControl"] { display: none !important; } body { overflow: hidden !important; }';
+      st.textContent = 'section[data-testid="stSidebar"], header[data-testid="stHeader"], [data-testid="stSidebarCollapsedControl"], [data-testid="stStatusWidget"], [data-testid="stToast"], [data-testid="stToastContainer"] { display: none !important; } body { overflow: hidden !important; } [data-stale="true"], .stElementContainer, [data-testid="stElementContainer"] { opacity: 1 !important; transition: none !important; }';
       pd.head.appendChild(st);
     } else if (!on && st) st.remove();
   } catch (e) {}
   setFsButton();
   if (chart) { applyIndicators(); chart.scrollToRealTime(); }
+  if (!on) flushReport();
 }
 function setFsButton() {
   const b = $("fsBtn");

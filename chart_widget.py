@@ -99,6 +99,19 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
                                     "style": "dashed" if dashed else "solid"},
                            "text": {"color": color}},
             })
+    elif isinstance(overlay, ind.Divergence):
+        bull = overlay.kind == "bullish"
+        color = "#facc15"
+        out.append({"name": "segment",
+                    "points": [{"timestamp": _ms(overlay.t1), "value": float(overlay.p1)},
+                               {"timestamp": _ms(overlay.t2), "value": float(overlay.p2)}],
+                    "styles": {"line": {"color": color, "size": 2}}})
+        for tt, pp, rr in ((overlay.t1, overlay.p1, overlay.r1), (overlay.t2, overlay.p2, overlay.r2)):
+            out.append({"name": "simpleAnnotation", "points": [{"timestamp": _ms(tt), "value": float(pp)}],
+                        "extendData": f"{'LL' if bull else 'HH'} · RSI {rr:.0f}" if tt == overlay.t2 else f"RSI {rr:.0f}",
+                        "styles": {"line": {"color": color}, "polygon": {"color": color},
+                                   "text": {"color": "#0b1120", "backgroundColor": color, "borderColor": color,
+                                            "size": 11, "weight": 700}}})
     elif isinstance(overlay, ind.Channel):
         w = ind.to_weekly(daily).loc[overlay.start : overlay.end]
         x = np.array([0.0, len(w) - 1.0])
@@ -156,7 +169,7 @@ _trainer = None
 
 
 def trainer_chart(episode: dict, *, title: str = "", key: str = "trainer", review: dict | None = None,
-                  save_status: dict | None = None):
+                  save_status: dict | None = None, balance: float = 10_000.0):
     """Grafico del simulatore: tutta la simulazione (Next day, ordini, stop/target) avviene nel browser.
     Ritorna {"action": "trades"|"new", "episode", "trades", "nonce"} quando un trade si chiude o si chiede
     un nuovo grafico, altrimenti None."""
@@ -166,4 +179,4 @@ def trainer_chart(episode: dict, *, title: str = "", key: str = "trainer", revie
         _trainer = components.declare_component("trainer_chart", path=str(_TRAINER_DIR))
     ep = {k: episode[k] for k in ("id", "symbol", "name", "sector", "setup", "start", "candles", "levels", "dates", "scale")}
     return _trainer(episode=ep, title=title, lang=get_lang(), key=key, review=review, save_status=save_status,
-                    default=None)
+                    balance=float(balance), default=None)
