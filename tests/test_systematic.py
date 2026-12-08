@@ -119,3 +119,9 @@ def test_fast_scan_matches_full_evaluation():
             ok[pos] = scan.evaluate("TEST", df.iloc[:pos + 1], st) is not None
         brute = set(np.flatnonzero(ok & ~np.r_[False, ok[:-1]])) & set(range(lo, hi))
         assert brute == {int(x) for x in sig if lo <= x < hi}, st["name"]
+
+
+def test_low_stop_uses_saved_sessions_only():
+    # minimo degli ultimi N giorni: con N oltre le sedute salvate si usano tutte quelle disponibili (0.99)
+    r = run([(1.0, 1.01, 0.97, 0.98)] + FLAT, sl_type="low", sl=60)
+    assert abs(r.stop0 - 0.99) < 1e-6 and sy.REASONS[int(r.reason)] == "SL"

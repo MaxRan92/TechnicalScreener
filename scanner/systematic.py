@@ -685,7 +685,7 @@ def simulate(path: np.ndarray, days: np.ndarray, rules: dict) -> pd.DataFrame:
         elif sl_type == "atr" and sl_v > 0:
             sl = e - sgn * sl_v * atr[ix]
         elif sl_type == "low" and sl_v >= 1:
-            nn = int(sl_v)
+            nn = max(1, min(int(sl_v), PRE + 1))      # al massimo le sedute salvate prima del segnale
             seg = (L if long_ else H)[ix, s - nn + 1:s + 1]
             with warnings.catch_warnings():
                 warnings.simplefilter("ignore", RuntimeWarning)

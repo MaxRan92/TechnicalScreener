@@ -1931,7 +1931,8 @@ def sy_rules_form() -> None:
         if typ != "none":
             name = kind if kind != "tr" else "trail"
             step = 1.0 if (name == "sl" and typ == "low") else 0.5
-            b.number_input(vlabel(typ), min_value=0.1 if step != 1.0 else 1.0, max_value=500.0, step=step,
+            b.number_input(vlabel(typ), min_value=0.1 if step != 1.0 else 1.0,
+                           max_value=float(systematic.PRE + 1) if step == 1.0 else 500.0, step=step,
                            key=f"sy_{name}_{typ}")
 
     vl = lambda typ: {"pct": t("sy.v_pct"), "atr": t("sy.v_atr"), "low": t("sy.v_low"), "r": t("sy.v_r")}[typ]
