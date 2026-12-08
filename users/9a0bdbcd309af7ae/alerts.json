@@ -91,7 +91,7 @@
    },
    "mode": "last10",
    "time": "close",
-   "send_empty": false
+   "send_empty": true
   }
  ]
 }
