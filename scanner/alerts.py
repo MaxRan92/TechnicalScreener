@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import html
+import re
 import io
 import json
 import smtplib
@@ -259,6 +260,17 @@ def email_columns(new: pd.DataFrame) -> list[tuple]:
     return (_COLS[:3] + [(c, colspec(c)[0], colspec(c)[2]) for c in metric] + [_COLS[-1]])
 
 
+_NAME_TAIL = re.compile(r"[\s,\-]*\b(class [a-z]\b.*|common stock.*|ordinary shares.*|american depositary .*|"
+                        r"depositary shares.*|sponsored adr.*|adr\b.*|common shares.*|shares of beneficial .*|"
+                        r"units?\b.*|warrants?\b.*)$", re.I)
+
+
+def short_name(name) -> str:
+    """Toglie le code tipo "Common Stock", "Ordinary Shares", "American Depositary Shares"."""
+    n = _NAME_TAIL.sub("", str(name or "")).strip(" ,-")
+    return n or str(name or "")
+
+
 def _big(x) -> str:
     try:
         x = float(x)
@@ -315,17 +327,20 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
             if c == "upside_to_target" and v is not None and pd.notna(v):
                 color = "#22c55e" if v > 0 else "#ef4444"
             weight = "700" if c == "symbol" else "400"
+            if c == "name":
+                v = short_name(v)
             txt = _fmt(str(v)[:10] if c == "signal_date" and v is not None else v, f)
             if c == "symbol" and last10 and bool(r.get("_new")):
                 txt += ('&nbsp;<span style="background:#22c55e;color:#052e16;font-size:10px;font-weight:800;'
                         'padding:2px 6px;border-radius:4px;letter-spacing:.05em">NEW</span>')
             cells.append(f'<td style="padding:8px 10px;border-bottom:1px solid {B};color:{color};font-size:13px;'
-                         f'font-weight:{weight};white-space:nowrap">{txt}</td>')
+                         f'font-weight:{weight};{"min-width:120px;max-width:200px" if c == "name" else "white-space:nowrap"}">'
+                         f'{txt}</td>')
         rows.append("<tr>" + "".join(cells) + "</tr>")
         sym = r["symbol"]
         if i < MAX_CHARTS and sym in prices:
             try:
-                png = chart_png(prices[sym], sym, str(r.get("name", "") or ""), r.get("_overlay"))
+                png = chart_png(prices[sym], sym, short_name(r.get("name", "")), r.get("_overlay"))
             except Exception:
                 continue
             cid = f"chart{i}"
@@ -350,7 +365,8 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
     link = (f'<p style="margin:22px 0 0"><a href="{html.escape(app_url)}" style="color:#2dd4bf;font-size:13px">'
             f'Open PB Technical Screener</a></p>') if app_url else ""
     page = (f'<div style="background:#0b1120;padding:24px 18px;font-family:Inter,Segoe UI,Roboto,Arial,sans-serif">'
-            f'<div style="max-width:720px;margin:0 auto">'
+            f'<table role="presentation" align="center" cellspacing="0" cellpadding="0" '
+            f'style="width:100%;max-width:720px;margin:0 auto;border-collapse:collapse"><tr><td style="padding:0">'
             f'<div style="font-size:18px;font-weight:700;letter-spacing:.04em;color:{T}">PB TECHNICAL '
             f'<span style="color:#2dd4bf">SCREENER</span></div>'
             f'<div style="margin:16px 0 14px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:{T}">'
@@ -359,7 +375,7 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
             f'{body}{link}'
             f'<p style="color:{T};font-size:11px;margin-top:26px;opacity:.85">Technical screening tool, not investment '
             f'advice. You receive this email because alerts are enabled in PB Technical Screener (tab Alerts).</p>'
-            f'</div></div>')
+            f'</td></tr></table></div>')
     return subject, page, images
 
 
