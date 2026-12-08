@@ -110,12 +110,16 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
                     "points": [{"timestamp": _ms(overlay.t1), "value": float(overlay.r1)},
                                {"timestamp": _ms(overlay.t2), "value": float(overlay.r2)}],
                     "styles": {"line": {"color": color, "size": 2}}})
-        for tt, pp, rr in ((overlay.t1, overlay.p1, overlay.r1), (overlay.t2, overlay.p2, overlay.r2)):
+        lab = {"line": {"color": color}, "polygon": {"color": color},
+               "text": {"color": "#0b1120", "backgroundColor": color, "borderColor": color, "size": 11, "weight": 700}}
+        chg = overlay.p2 / overlay.p1 - 1
+        for tt, pp, rr, txt in ((overlay.t1, overlay.p1, overlay.r1, f"{overlay.p1:,.2f}"),
+                                (overlay.t2, overlay.p2, overlay.r2, f"{overlay.p2:,.2f} ({chg:+.1%})")):
+            # etichetta del prezzo sul punto del prezzo, etichetta dell'RSI sul punto dell'RSI
             out.append({"name": "simpleAnnotation", "points": [{"timestamp": _ms(tt), "value": float(pp)}],
-                        "extendData": f"{'LL' if bull else 'HH'} · RSI {rr:.0f}" if tt == overlay.t2 else f"RSI {rr:.0f}",
-                        "styles": {"line": {"color": color}, "polygon": {"color": color},
-                                   "text": {"color": "#0b1120", "backgroundColor": color, "borderColor": color,
-                                            "size": 11, "weight": 700}}})
+                        "extendData": txt, "styles": lab})
+            out.append({"name": "simpleAnnotation", "pane": "rsi", "points": [{"timestamp": _ms(tt), "value": float(rr)}],
+                        "extendData": f"RSI {rr:.0f}", "styles": lab})
     elif isinstance(overlay, ind.Channel):
         w = ind.to_weekly(daily).loc[overlay.start : overlay.end]
         x = np.array([0.0, len(w) - 1.0])

@@ -176,12 +176,22 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
         ax.plot([x1, x2], [overlay.p1, overlay.p2], color="#facc15", linewidth=1.6)
         for xx, yy in ((x1, overlay.p1), (x2, overlay.p2)):
             ax.plot([xx], [yy], marker="o", markersize=9, markerfacecolor="none", markeredgecolor="#facc15", markeredgewidth=1.4)
-        ax.text(x2, overlay.p2, "  " + ("LL" if overlay.kind == "bullish" else "HH"), color="#facc15", fontsize=9,
-                fontweight="bold", va="top" if overlay.kind == "bullish" else "bottom")
+        # etichette con i valori: prezzo dei due punti (il secondo con la variazione) e RSI dei due punti
+        bull = overlay.kind == "bullish"
+        lab = dict(color="#0b1120", fontsize=8.5, fontweight="bold", ha="center",
+                   va="top" if bull else "bottom", bbox=dict(boxstyle="round,pad=0.25", fc="#facc15", ec="none"))
+        off = -10 if bull else 10
+        chg = overlay.p2 / overlay.p1 - 1
+        ax.annotate(f"{overlay.p1:,.2f}", (x1, overlay.p1), xytext=(0, off), textcoords="offset points", **lab)
+        ax.annotate(f"{overlay.p2:,.2f} ({chg:+.1%})", (x2, overlay.p2), xytext=(0, off), textcoords="offset points", **lab)
+        lo_, hi_ = ax.get_ylim()                     # spazio per le etichette sotto (o sopra) i due punti
+        ax.set_ylim(lo_ - (hi_ - lo_) * 0.09, hi_) if bull else ax.set_ylim(lo_, hi_ + (hi_ - lo_) * 0.09)
         if daily_mode or overlay.timeframe == "W":     # la linea sull'RSI: minimo più alto / massimo più basso
             axr.plot([x1, x2], [overlay.r1, overlay.r2], color="#facc15", linewidth=1.6)
             for xx, yy in ((x1, overlay.r1), (x2, overlay.r2)):
                 axr.plot([xx], [yy], marker="o", markersize=8, markerfacecolor="none", markeredgecolor="#facc15", markeredgewidth=1.3)
+            axr.annotate(f"RSI {overlay.r1:.0f}", (x1, overlay.r1), xytext=(0, off), textcoords="offset points", **lab)
+            axr.annotate(f"RSI {overlay.r2:.0f}", (x2, overlay.r2), xytext=(0, off), textcoords="offset points", **lab)
     if isinstance(overlay, ind.Base):
         for val, col, ls, lab in ((overlay.resistance, "#f59e0b", "-", "Resistance"),
                                   (overlay.support, "#2dd4bf", "-", "Support"),
@@ -205,7 +215,7 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
     axr.plot(list(x), rsi.to_numpy(), color="#a78bfa", linewidth=1.3)
     for lvl in (70, 30):
         axr.axhline(lvl, color="#facc15", linestyle="--", linewidth=0.8)
-    axr.set_ylim(0, 100)
+    axr.set_ylim(0, 100)      # (le etichette dell'RSI restano dentro il pannello anche vicino a 0)
     axr.set_yticks([30, 50, 70])
     last_rsi = rsi.dropna().iloc[-1] if rsi.notna().any() else float("nan")
     axr.text(0.005, 0.95, f"RSI 14  {last_rsi:.1f}", transform=axr.transAxes, color="#a78bfa", fontsize=8,
