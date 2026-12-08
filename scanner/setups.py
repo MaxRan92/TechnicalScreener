@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from typing import Callable
 
+import numpy as np
 import pandas as pd
 
 from . import indicators as ind
@@ -39,6 +40,7 @@ CONDITION_LABELS = {
     "new_high_low": _l("New high / low", "Nuovo massimo / minimo"),
     "gap": _l("Gap", "Gap"),
     "flag": _l("Flag after a strong advance", "Bandierina dopo un forte rialzo"),
+    "rsi_divergence": _l("RSI divergence", "Divergenza RSI"),
 }
 
 
@@ -441,6 +443,74 @@ def cond_flag(daily, weekly, p):
     return bool(ok), {"pole_gain": float(gain), "flag_days": flag_bars, "flag_depth": float(pullback)}
 
 
+@condition("rsi_divergence", {
+    "kind": {"label": _l("Divergence", "Divergenza"), "options": {
+        "bullish": _l("Bullish: price lower low, RSI higher low", "Rialzista: prezzo minimo più basso, RSI minimo più alto"),
+        "bearish": _l("Bearish: price higher high, RSI lower high", "Ribassista: prezzo massimo più alto, RSI massimo più basso")}},
+    "timeframe": TIMEFRAME,
+    "rsi_length": {"label": _l("RSI length (bars)", "Lunghezza RSI (barre)"), "min": 2, "max": 50, "step": 1},
+    "pivot_bars": {"label": _l("Swing low/high: bars on each side", "Minimo/massimo: barre per lato"), "min": 2, "max": 10, "step": 1},
+    "min_gap": {"label": _l("Min. bars between the two lows/highs", "Barre minime tra i due minimi/massimi"), "min": 3, "max": 100, "step": 1},
+    "max_gap": {"label": _l("Max. bars between the two lows/highs", "Barre massime tra i due minimi/massimi"), "min": 5, "max": 200, "step": 1},
+    "within_bars": {"label": _l("Second low/high within the last N bars", "Secondo minimo/massimo nelle ultime N barre"), "min": 1, "max": 40, "step": 1},
+    "rsi_zone": {"label": _l("First RSI low at most (bullish) / high at least (bearish)",
+                             "RSI del primo minimo al massimo (rialzista) / del primo massimo almeno (ribassista)"),
+                 "min": 0.0, "max": 100.0, "step": 1.0},
+    "min_rsi_diff": {"label": _l("Min. RSI difference between the two points", "Differenza minima di RSI tra i due punti"),
+                     "min": 0.0, "max": 30.0, "step": 0.5},
+    "confirm": {"label": _l("Confirmed: price closed back beyond the second low/high bar",
+                            "Confermata: il prezzo ha chiuso oltre la barra del secondo minimo/massimo"), "bool": True},
+})
+def cond_rsi_divergence(daily, weekly, p):
+    """Rialzista: il prezzo fa un minimo più basso (lower low) mentre l'RSI fa un minimo più alto (higher low).
+    I minimi sono swing low: il minimo più basso tra le `pivot_bars` barre prima e dopo."""
+    df = _frame(daily, weekly, p)
+    k, n_rsi = int(p.get("pivot_bars", 3)), int(p.get("rsi_length", 14))
+    max_gap, min_gap = int(p.get("max_gap", 60)), int(p.get("min_gap", 5))
+    within = int(p.get("within_bars", 10))
+    need = max_gap + within + k + n_rsi * 5
+    if len(df) < max(need, 60):
+        return False, {}
+    w = df.tail(need + 200)                           # RSI con abbastanza barre di riscaldamento
+    rsi = _rsi(w["Close"], n_rsi).to_numpy()
+    bull = p.get("kind", "bullish") == "bullish"
+    x = (w["Low"] if bull else w["High"]).to_numpy()
+    n = len(x)
+    # swing: estremo tra k barre prima e k dopo (quindi confermato solo k barre più tardi)
+    piv = []
+    for i in range(max(k, n - need), n - k):
+        seg = x[i - k:i + k + 1]
+        if (bull and x[i] == seg.min()) or (not bull and x[i] == seg.max()):
+            if not piv or i - piv[-1] > 1:            # due barre uguali consecutive: tiene la prima
+                piv.append(i)
+    recent = [i for i in piv if i >= n - 1 - within]
+    if not recent:
+        return False, {}
+    i2 = recent[-1]
+    zone = p.get("rsi_zone", 40.0 if bull else 60.0)
+    diff = p.get("min_rsi_diff", 0.0)
+    for i1 in reversed([i for i in piv if min_gap <= i2 - i <= max_gap]):
+        r1, r2 = rsi[i1], rsi[i2]
+        if not (np.isfinite(r1) and np.isfinite(r2)):
+            continue
+        if bull:
+            ok = x[i2] < x[i1] and r2 >= r1 + diff and r1 <= zone
+        else:
+            ok = x[i2] > x[i1] and r2 <= r1 - diff and r1 >= zone
+        if not ok:
+            continue
+        if p.get("confirm", False):
+            c_last = w["Close"].iloc[-1]
+            bar = w.iloc[i2]
+            if (bull and c_last <= bar["High"]) or (not bull and c_last >= bar["Low"]):
+                return False, {}
+        dv = ind.Divergence("bullish" if bull else "bearish", w.index[i1], float(x[i1]), float(r1), w.index[i2],
+                            float(x[i2]), float(r2), p.get("timeframe", "D"))
+        return True, {"div_rsi1": float(r1), "div_rsi2": float(r2), "div_gap": int(i2 - i1),
+                      "div_age": int(n - 1 - i2), "div_price_chg": float(x[i2] / x[i1] - 1), "_overlay": dv}
+    return False, {}
+
+
 # Valori iniziali quando si aggiunge una condizione dalla scheda del setup
 DEFAULTS = {
     "near_52w_high": {"max_distance_pct": 0.05, "use_close": False},
@@ -456,6 +526,8 @@ DEFAULTS = {
                                "max_range_pct": 0.10},
     "new_high_low": {"kind": "high", "timeframe": "D", "lookback": 252, "within_bars": 1, "use_close": False},
     "gap": {"direction": "up", "min_gap_pct": 0.03, "within_bars": 5, "min_volume_multiple": 1.5, "must_hold": True},
+    "rsi_divergence": {"kind": "bullish", "timeframe": "D", "rsi_length": 14, "pivot_bars": 3, "min_gap": 5,
+                       "max_gap": 60, "within_bars": 10, "rsi_zone": 40.0, "min_rsi_diff": 2.0, "confirm": False},
     "flag": {"pole_bars": 20, "min_pole_gain": 0.30, "min_flag_bars": 3, "max_flag_bars": 15, "max_pullback": 0.15,
              "max_below_high": 0.05},
 }
