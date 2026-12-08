@@ -54,16 +54,26 @@ def _download(batch: list[str], start: str) -> dict[str, pd.DataFrame]:
     return out
 
 
+RS_MIN_PRICE, RS_MIN_DVOL = 5.0, 10_000_000      # titolo negoziabile: prezzo e controvalore medio (20 sedute)
+
+
 def rs_weekly(prices: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Rating di forza relativa (1–99) settimana per settimana, rispetto ai titoli dell'archivio esistenti
-    in quella settimana. Stesso calcolo dello scanner (rendimenti a 3/6/9/12 mesi, doppio peso sui 3)."""
+    """Rating di forza relativa (1–99) settimana per settimana. Stesso calcolo dello scanner (rendimenti a
+    3/6/9/12 mesi, doppio peso sui 3), confrontando ogni settimana solo i titoli negoziabili in quella
+    settimana (prezzo ≥ 5 $, controvalore medio ≥ 10 M$): i titoli piccoli e illiquidi dell'archivio non
+    falsano la classifica e non ricevono un rating."""
     from .setups import rs_scores
     cols = {}
     for sym, df in prices.items():
         if len(df) > 260:
             sc = rs_scores(df, last=len(df)).dropna()
             if len(sc):
-                cols[sym] = sc.resample("W-FRI").last()
+                dv = (df["Close"] * df["Volume"]).rolling(20, min_periods=1).mean()
+                ok = (df["Close"] >= RS_MIN_PRICE) & (dv >= RS_MIN_DVOL)
+                sc = sc.where(ok.reindex(sc.index, fill_value=False))
+                w = sc.resample("W-FRI").last()
+                if w.notna().any():
+                    cols[sym] = w
     if not cols:
         return pd.DataFrame()
     sc = pd.DataFrame(cols).sort_index()

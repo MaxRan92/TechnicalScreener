@@ -247,4 +247,11 @@ Tab **Systematic**, next to Leaderboard. Pick a setup, define the rules, read th
    signal (event study), returns by year, exit reasons and MAE/MFE, stop × target optimizer (heatmap), trade list
    with chart and CSV. Systems can be saved and reloaded (`systematic/systems.json`).
 
-Limits: the archive holds the stocks listed today (survivorship bias); market cap filters are ignored (no history).
+Archive universe: `build_history.py` takes **all US stocks listed today, of any size** (warrants, units, rights,
+notes and preferreds excluded), plus the tickers followed by the users. No filter on today's values (market cap,
+price, volume): picking stocks with today's data would favour the ones that went up in the past (look-ahead bias).
+Setup filters (price, volume) are applied at the date of each signal. The weekly RS rating of the archive ranks each
+week only the stocks tradable that week (price ≥ $5, 20-day average turnover ≥ $10M).
+`python build_history.py --scanner-universe` builds the old, smaller archive (stocks passing the scanner filters today).
+
+Limits: companies delisted in the past are still missing (survivorship bias); market cap filters are ignored (no history).

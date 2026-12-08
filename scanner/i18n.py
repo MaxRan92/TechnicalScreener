@@ -462,11 +462,13 @@ S: dict[str, tuple[str, str]] = {
                   "Segnale controllato a ogni chiusura giornaliera (il giorno in cui il setup si accende)."),
     "sy.freq_W": ("Weekly setup: signal checked at every weekly close (the week the setup switches on).",
                   "Setup settimanale: segnale controllato a ogni chiusura settimanale (la settimana in cui si accende)."),
-    "sy.bias": ("The archive holds the stocks listed today: delisted companies are missing (survivorship bias, results "
-                "for long systems tend to look better than reality). Market cap filters are ignored: there is no market cap history.",
-                "L'archivio contiene i titoli quotati oggi: mancano le società uscite dal listino (survivorship bias, i "
-                "risultati dei sistemi long tendono a sembrare migliori della realtà). I filtri di capitalizzazione sono "
-                "ignorati: non c'è lo storico della capitalizzazione."),
+    "sy.bias": ("The archive holds all the US stocks listed today, of any size: companies delisted in the past "
+                "(bankruptcies, takeovers) are missing, so long systems still look somewhat better than reality "
+                "(survivorship bias). Market cap filters are ignored: there is no market cap history.",
+                "L'archivio contiene tutte le azioni USA quotate oggi, di qualsiasi dimensione: mancano le società uscite "
+                "dal listino in passato (fallimenti, acquisizioni), quindi i sistemi long sembrano ancora un po' migliori "
+                "della realtà (survivorship bias). I filtri di capitalizzazione sono ignorati: non c'è lo storico della "
+                "capitalizzazione."),
     "sy.scan_btn": ("Scan the whole archive for this setup", "Cerca i segnali di questo setup in tutto l'archivio"),
     "sy.scan_hint": ("The setup is evaluated on every stock, day by day, since 1999. It runs in the background "
                      "(usually 10–60 minutes): you can keep using the app, and partial results appear as it goes. "

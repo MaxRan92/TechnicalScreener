@@ -11,7 +11,7 @@ import argparse
 from pathlib import Path
 
 from scanner import history
-from update_prices import select_tickers
+from update_prices import archive_tickers, select_tickers
 
 
 def main():
@@ -20,8 +20,10 @@ def main():
     ap.add_argument("--userdata", type=Path, default=None)
     ap.add_argument("--start", default=history.START)
     ap.add_argument("--limit", type=int, default=0, help="solo i primi N titoli (prove)")
+    ap.add_argument("--scanner-universe", action="store_true",
+                    help="solo i titoli dello scanner (filtri di oggi): più piccolo ma con look-ahead bias")
     args = ap.parse_args()
-    tickers, univ = select_tickers(args.userdata)
+    tickers, univ = (select_tickers if args.scanner_universe else archive_tickers)(args.userdata)
     if args.limit:
         tickers = tickers[:args.limit]
     history.build(tickers, args.out, univ, start=args.start,

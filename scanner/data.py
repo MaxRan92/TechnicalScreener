@@ -1,6 +1,7 @@
 """Dati gratuiti: universo titoli (Nasdaq screener) + prezzi storici (Yahoo via yfinance)."""
 from __future__ import annotations
 
+import re
 import time
 from pathlib import Path
 
@@ -58,6 +59,16 @@ def load_us_universe(exchange: str | None = None) -> pd.DataFrame:
     out = out[~out["symbol"].str.contains(r"\^|\s", regex=True)]
     out["symbol"] = out["symbol"].str.replace("/", "-", regex=False)
     return out.reset_index(drop=True)
+
+
+NON_SHARES = re.compile(r"\b(?:warrants?|units?|rights?|notes? due|debentures?|subordinated|preferred|"
+                        r"depositary shares? each representing a fractional)\b", re.I)
+
+
+def shares_only(univ: pd.DataFrame) -> pd.DataFrame:
+    """Solo azioni (comprese le ADR): via warrant, unit, diritti, obbligazioni e privilegiate, dal nome."""
+    names = univ["name"].fillna("").astype(str) if "name" in univ else pd.Series("", index=univ.index)
+    return univ[~names.str.contains(NON_SHARES)].reset_index(drop=True)
 
 
 def load_custom_universe(tickers: list[str]) -> pd.DataFrame:

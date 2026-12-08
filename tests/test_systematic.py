@@ -137,3 +137,21 @@ def test_exposure_and_monte_carlo():
     mc = sy.portfolio_mc(tr, capital=1000, max_pos=1, size=1.0, runs=200)
     finals = set(np.round(mc["runs"]["final"], 6))
     assert finals == {1200.0, 900.0} and mc["ties"] == 1.0 and len(mc["band"]) >= 1
+
+
+def test_archive_universe_and_rs_only_tradable():
+    from scanner import data, history
+    u = pd.DataFrame({"symbol": ["AAPL", "XYZW", "ABCU", "TSM"],
+                      "name": ["Apple Inc. Common Stock", "XYZ Corp Warrants", "ABC Acquisition Corp Units",
+                               "Taiwan Semiconductor Manufacturing Company Ltd."]})
+    assert data.shares_only(u)["symbol"].tolist() == ["AAPL", "TSM"]
+    idx = pd.bdate_range("2015-01-01", periods=400)
+    rng = np.random.default_rng(0)
+
+    def stock(price, vol):
+        c = price * np.exp(np.cumsum(rng.normal(0, 0.01, len(idx))))
+        return pd.DataFrame({"Open": c, "High": c, "Low": c, "Close": c, "Volume": vol}, index=idx)
+    prices = {"BIG1": stock(50, 1e6), "BIG2": stock(80, 1e6), "PENNY": stock(1, 1e6), "THIN": stock(50, 1000)}
+    rs = history.rs_weekly(prices)
+    assert rs[["PENNY", "THIN"]].isna().all().all() if {"PENNY", "THIN"} <= set(rs.columns) else True
+    assert rs[["BIG1", "BIG2"]].notna().any().all()

@@ -64,6 +64,19 @@ def select_tickers(userdata: Path | None, cfg: dict | None = None) -> tuple[list
     return tickers, univ
 
 
+def archive_tickers(userdata: Path | None, cfg: dict | None = None) -> tuple[list[str], pd.DataFrame]:
+    """Titoli dell'archivio storico (Training, Systematic): tutte le azioni USA quotate oggi, di qualsiasi
+    dimensione, più quelli seguiti dagli utenti. Nessun filtro sui valori di oggi (capitalizzazione, prezzo,
+    volumi): sceglierli con i dati di oggi favorirebbe i titoli andati bene in passato (look-ahead bias).
+    I filtri dei setup si applicano alla data di ogni segnale."""
+    cfg = cfg or load_config()
+    _, u_symbols = user_files(userdata)
+    univ = data.shares_only(data.load_universe(cfg.get("universe", {})))
+    tickers = list(dict.fromkeys(univ["symbol"].tolist() + u_symbols))
+    print(f"Archivio storico: tutte le azioni USA quotate · titoli: {len(tickers)}")
+    return tickers, univ
+
+
 def us_market_closed_today() -> bool:
     """Giorno feriale e dopo le 16:00 di New York (chiusura del mercato USA)."""
     now = pd.Timestamp.now(tz="America/New_York")
