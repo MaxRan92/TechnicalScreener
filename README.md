@@ -213,3 +213,13 @@ All charts (Scanner, Search, Watchlist, Saved charts) load the full daily histor
 back to 1999 or the listing date: from the training archive if the ticker is in it, otherwise from Yahoo (cached
 for 6 hours). They open on the last ~3 years (daily), ~5 years (weekly) or everything (monthly); scroll left or
 zoom out to see the rest. The scanner keeps using the last 6 years only, so memory use doesn't change.
+
+
+## Multiple email alerts
+
+In the **Alerts** tab you can set up as many alerts as you like. For each one: the saved setup, the content
+(only the tickers that entered the screener in the last session, or the latest 10 signals with a green NEW label on
+the new ones), the recipients and the time: right after the US close (sent by "Aggiorna prezzi") or at a fixed
+Italian-time hour (sent by the **Alert a orario** workflow, which runs every hour on weekdays and stops within a few
+seconds when no alert is due; it uses the latest prices of the "prices" release). Each alert is sent once per session
+(log in alerts/sent.json on the userdata branch). The old single-alert settings are converted automatically.

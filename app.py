@@ -1152,72 +1152,116 @@ def smtp_settings() -> dict | None:
 
 
 with tab_alerts:
-    cur = alerts.load(STORE)
     saved_setups = cfg["setups"]
     names = [s_["name"] for s_ in saved_setups]
+    if "al_items" not in st.session_state:               # copia di lavoro: si salva con «Salva alert»
+        st.session_state["al_stored"] = alerts.load(STORE)
+        st.session_state["al_items"] = copy.deepcopy(st.session_state["al_stored"])
+    items = st.session_state["al_items"]
+    stored = st.session_state["al_stored"]
+    smtp = smtp_settings()
     st.html(ui.section(t("al.section")))
-    left, right = st.columns([1.15, 1], gap="large")
-    with left:
-        al_on = st.toggle(t("al.enabled"), cur["enabled"], key="al_enabled")
-        al_email = ", ".join(alerts.recipients(st.text_input(
-            t("al.email"), cur["email"] or (EMAIL or ""), key="al_email",
-            placeholder="name@gmail.com, colleague@example.com")))
-        al_list = alerts.recipients(al_email)
-        al_bad = [a for a in al_list if not alerts.valid(a)]
-        al_setup = st.selectbox(t("al.setup"), names, key="al_setup",
-                                index=names.index(cur["setup"]) if cur["setup"] in names else 0)
-        al_empty = st.checkbox(t("al.send_empty"), cur["send_empty"], key="al_empty")
-        b1, b2, b3 = st.columns(3)
-        do_save = b1.button(t("al.save"), type="primary", width="stretch", key="al_save")
-        do_prev = b2.button(t("al.preview"), width="stretch", key="al_prev")
-        smtp = smtp_settings()
-        do_test = b3.button(t("al.test"), width="stretch", key="al_test", disabled=smtp is None,
-                            help=None if smtp else t("al.no_smtp"))
-    with right:
-        st.write(t("al.how"))
-        st.write(t("al.uses_saved"))
-        if not CLOUD:
-            st.write(t("al.local"))
-        st.write(t("al.status_on", email=cur["email"]) if cur["enabled"] and cur["email"] else t("al.status_off"))
+    st.write(t("al.how"))
+    if not CLOUD:
+        st.caption(t("al.local"))
 
-    blocked = False
-    if (do_save or do_test) and (al_on or do_test) and not al_list:
-        st.warning(t("al.bad_email"))
-        blocked = True
-    elif (do_save or do_test) and al_bad:
-        st.warning(t("al.bad_some", bad=", ".join(al_bad)))
-        blocked = True
-    elif do_save:
-        alerts.save(STORE, {"enabled": al_on, "email": al_email, "setup": al_setup, "send_empty": al_empty,
-                            "setup_def": next((s_ for s_ in saved_setups if s_["name"] == al_setup), None)})
-        st.toast(t("al.saved"))
+    def _time_label(x: str) -> str:
+        return t("al.t_close") if x == "close" else t("al.t_hour", h=x)
+
+    remove_id, preview_id, test_id = None, None, None
+    for n_, a_ in enumerate(items):
+        k_ = f"al_{a_['id']}"
+        with st.container(border=True, key=f"alert_box_{n_}"):
+            h1, h2 = st.columns([5, 1.2], vertical_alignment="center")
+            title_ = a_["setup"] or t("al.untitled")
+            h1.html(f'<div class="lib-title" style="font-size:1.05rem">{html.escape(t("al.alert_n", n=n_ + 1))} · '
+                    f'{html.escape(title_)}</div>')
+            a_["enabled"] = h2.toggle(t("al.active"), a_["enabled"], key=f"{k_}_on")
+            c1, c2, c3 = st.columns([1.6, 1.6, 1.1])
+            a_["setup"] = c1.selectbox(t("al.setup"), names, key=f"{k_}_setup",
+                                       index=names.index(a_["setup"]) if a_["setup"] in names else 0)
+            a_["mode"] = c2.selectbox(t("al.mode"), list(alerts.MODES), key=f"{k_}_mode",
+                                      index=list(alerts.MODES).index(a_["mode"]),
+                                      format_func=lambda m: t("al.m_" + m))
+            a_["time"] = c3.selectbox(t("al.time"), alerts.TIMES, key=f"{k_}_time",
+                                      index=alerts.TIMES.index(a_["time"]), format_func=_time_label)
+            a_["email"] = ", ".join(alerts.recipients(st.text_input(
+                t("al.email"), a_["email"] or (EMAIL or ""), key=f"{k_}_email",
+                placeholder="name@gmail.com, colleague@example.com")))
+            e1, e2, e3, e4 = st.columns([2.6, 1, 1, 1], vertical_alignment="bottom")
+            a_["send_empty"] = e1.checkbox(t("al.send_empty") if a_["mode"] == "new" else t("al.send_empty10"),
+                                           a_["send_empty"], key=f"{k_}_empty")
+            if e2.button(t("al.preview"), width="stretch", key=f"{k_}_prev"):
+                preview_id = a_["id"]
+            if e3.button(t("al.test"), width="stretch", key=f"{k_}_test", disabled=smtp is None,
+                         help=None if smtp else t("al.no_smtp")):
+                test_id = a_["id"]
+            if e4.button(t("al.delete"), width="stretch", key=f"{k_}_del"):
+                remove_id = a_["id"]
+            a_["setup_def"] = next((s_ for s_ in saved_setups if s_["name"] == a_["setup"]), a_.get("setup_def"))
+            bad_ = [x for x in alerts.recipients(a_["email"]) if not alerts.valid(x)]
+            if bad_:
+                st.warning(t("al.bad_some", bad=", ".join(bad_)))
+
+            if a_["id"] in (preview_id, test_id):
+                if not PRICES:
+                    st.warning(t("al.no_prices"))
+                else:
+                    stp = next(s_ for s_ in saved_setups if s_["name"] == a_["setup"])
+                    day = alerts.last_session(PRICES)
+                    pk_ = (json.dumps(stp, sort_keys=True, default=str), day, a_["mode"])
+                    cache_ = st.session_state.setdefault("_al_prev", {})
+                    if pk_ not in cache_:
+                        with st.spinner(t("al.computing")):
+                            cache_[pk_] = alerts.select(stp, PRICES, UNIVERSE, day, a_["mode"])
+                    rows_ = cache_[pk_]
+                    app_url = _secret("cloud", "app_url", "")
+                    if a_["id"] == test_id:
+                        to_ = [x for x in alerts.recipients(a_["email"]) if alerts.valid(x)]
+                        if not to_:
+                            st.warning(t("al.bad_email"))
+                        else:
+                            try:
+                                subj, page, imgs = alerts.build_email(a_["setup"], day, rows_, PRICES, app_url, mode=a_["mode"])
+                                for to in to_:
+                                    alerts.send_email(smtp, to, "[Test] " + subj, page, imgs)
+                                st.success(t("al.test_sent", email=", ".join(to_)))
+                            except Exception as e:
+                                st.error(t("al.test_err", e=f"{type(e).__name__}: {e}"))
+                    subj, page, _ = alerts.build_email(a_["setup"], day, rows_, PRICES, app_url, inline="data",
+                                                       mode=a_["mode"])
+                    st.html(ui.section(t("al.preview_of", d=fmt_date(day))))
+                    st.write(f"**{subj}**")
+                    with st.container(border=True):
+                        st.html(page)
+
+    if remove_id:
+        st.session_state["al_items"] = [x for x in items if x["id"] != remove_id]
         st.rerun()
-    if (do_prev or do_test) and not blocked:
-        if not PRICES:
-            st.warning(t("al.no_prices"))
+    f1, f2, _ = st.columns([1.2, 1.2, 4])
+    if f1.button(t("al.add"), width="stretch", key="al_add", disabled=not names):
+        new_ = alerts.normalize({"alerts": [{"email": EMAIL or "", "setup": names[0] if names else ""}]})[0]
+        items.append(new_)
+        st.rerun()
+    if f2.button(t("al.save"), type="primary", width="stretch", key="al_save"):
+        bad_any = [a_ for a_ in items if a_["enabled"] and (not alerts.recipients(a_["email"]) or
+                                                            any(not alerts.valid(x) for x in alerts.recipients(a_["email"])))]
+        if bad_any:
+            st.warning(t("al.bad_email_n", n=", ".join(str(items.index(x) + 1) for x in bad_any)))
         else:
-            stp = next(s_ for s_ in saved_setups if s_["name"] == al_setup)
-            day = alerts.last_session(PRICES)
-            key_prev = (json.dumps(stp, sort_keys=True, default=str), day)
-            if st.session_state.get("_al_prev_key") != key_prev:
-                with st.spinner(t("al.computing")):
-                    st.session_state["_al_prev"] = alerts.find_new(stp, PRICES, UNIVERSE, day)
-                st.session_state["_al_prev_key"] = key_prev
-            new = st.session_state["_al_prev"]
-            app_url = _secret("cloud", "app_url", "")
-            if do_test:
-                try:
-                    subj, page, imgs = alerts.build_email(al_setup, day, new, PRICES, app_url)
-                    for to in al_list:
-                        alerts.send_email(smtp, to, "[Test] " + subj, page, imgs)
-                    st.success(t("al.test_sent", email=al_email))
-                except Exception as e:
-                    st.error(t("al.test_err", e=f"{type(e).__name__}: {e}"))
-            subj, page, _ = alerts.build_email(al_setup, day, new, PRICES, app_url, inline="data")
-            st.html(ui.section(t("al.preview_of", d=fmt_date(day))))
-            st.write(f"**{subj}**")
-            with st.container(border=True):
-                st.html(page)
+            st.session_state["al_stored"] = alerts.save(STORE, items)
+            st.session_state["al_items"] = copy.deepcopy(st.session_state["al_stored"])
+            st.toast(t("al.saved"))
+            st.rerun()
+    if not items:
+        st.info(t("al.none"))
+    else:
+        strip_ = lambda L_: json.dumps([{k: v for k, v in x.items() if k != "setup_def"} for x in L_], sort_keys=True)
+        if strip_(items) != strip_(stored):
+            st.warning(t("al.unsaved_list"))
+    active_ = [a_ for a_ in stored if a_["enabled"] and a_["email"]]
+    st.caption(t("al.summary", n=len(active_)) if active_ else t("al.status_off"))
+
 
 # --------------------------------------------------------------------------- #
 # Scheda Training: grafici storici a caso, date nascoste e prezzi riscalati, trade giorno per giorno

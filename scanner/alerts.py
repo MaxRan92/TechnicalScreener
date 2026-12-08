@@ -28,7 +28,17 @@ from .scan import run_setup
 PATH = "alerts.json"
 MAX_CHARTS = 15
 
-DEFAULT = {"enabled": False, "email": "", "setup": "", "setup_def": None, "send_empty": False}
+DEFAULT = {"enabled": False, "email": "", "setup": "", "setup_def": None, "send_empty": False}   # formato vecchio (1 alert)
+
+# Più alert per utente. mode: "new" = solo i titoli entrati nell'ultima seduta; "last10" = gli ultimi 10 segnali
+# del setup, con l'etichetta NEW su quelli nuovi. time: "close" = subito dopo la chiusura USA (~22:05 in Italia)
+# oppure un'ora italiana "HH:00" (si usa l'ultima seduta disponibile).
+ALERT_DEFAULT = {"id": "", "enabled": True, "email": "", "setup": "", "setup_def": None, "mode": "new",
+                 "time": "close", "send_empty": False}
+MODES = ("new", "last10")
+TIMES = ["close"] + [f"{h:02d}:00" for h in range(24)]
+LAST_N = 10
+GRACE_HOURS = 3          # GitHub può ritardare le esecuzioni programmate: l'alert parte entro 3 ore dall'orario
 
 
 # --------------------------------------------------------------------------- impostazioni
@@ -50,17 +60,45 @@ def valid(addr: str) -> bool:
     return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", addr))
 
 
-def load(store) -> dict:
+def normalize(raw) -> list[dict]:
+    """Elenco degli alert da alerts.json (anche dal formato vecchio con un solo alert)."""
+    import uuid
+    if isinstance(raw, dict) and isinstance(raw.get("alerts"), list):
+        items = raw["alerts"]
+    elif isinstance(raw, dict) and (raw.get("setup") or raw.get("email")):
+        items = [{**raw, "mode": "new", "time": "close"}]
+    else:
+        items = []
+    out = []
+    for a in items:
+        a = {**ALERT_DEFAULT, **{k: v for k, v in a.items() if k in ALERT_DEFAULT}}
+        a["id"] = a["id"] or uuid.uuid4().hex[:8]
+        a["mode"] = a["mode"] if a["mode"] in MODES else "new"
+        a["time"] = a["time"] if a["time"] in TIMES else "close"
+        out.append(a)
+    return out
+
+
+def load(store) -> list[dict]:
     try:
-        return {**DEFAULT, **json.loads(store.read_text(PATH) or "{}")}
+        return normalize(json.loads(store.read_text(PATH) or "{}"))
     except Exception:
-        return dict(DEFAULT)
+        return []
 
 
-def save(store, settings: dict) -> dict:
-    clean = {k: settings.get(k, v) for k, v in DEFAULT.items()}
-    store.write_text(PATH, json.dumps(clean, indent=1, ensure_ascii=False), "Alert email")
+def save(store, items: list[dict]) -> list[dict]:
+    clean = [{k: a.get(k, v) for k, v in ALERT_DEFAULT.items()} for a in items]
+    store.write_text(PATH, json.dumps({"alerts": clean}, indent=1, ensure_ascii=False), "Alert email")
     return clean
+
+
+def due(time_: str, now) -> bool:
+    """Alert a orario fisso: da inviare se l'ora italiana è tra l'orario scelto e le 3 ore successive."""
+    if time_ == "close":
+        return False
+    h = int(time_[:2])
+    start = now.replace(hour=h, minute=0, second=0, microsecond=0)
+    return start <= now < start + pd.Timedelta(hours=GRACE_HOURS)
 
 
 def resolve_setup(settings: dict, setups: list[dict]) -> dict | None:
@@ -73,6 +111,20 @@ def resolve_setup(settings: dict, setups: list[dict]) -> dict | None:
 def last_session(prices: dict[str, pd.DataFrame]) -> str:
     dates = [df.index[-1] for df in prices.values() if df is not None and len(df)]
     return str(max(dates).date()) if dates else ""
+
+
+def select(setup: dict, prices: dict, universe: pd.DataFrame | None, day: str, mode: str) -> pd.DataFrame:
+    """Righe della mail: i nuovi del giorno, oppure gli ultimi 10 segnali (colonna _new = entrato nell'ultima seduta)."""
+    if mode != "last10":
+        new = find_new(setup, prices, universe, day)
+        new["_new"] = True
+        return new
+    res = run_setup(setup, prices, universe)
+    if res.empty or "signal_date" not in res:
+        return res.iloc[0:0] if len(res.columns) else res
+    res = res.sort_values("signal_date", ascending=False, kind="stable").head(LAST_N).reset_index(drop=True)
+    res["_new"] = res["signal_date"].astype(str).str[:10] == day
+    return res
 
 
 def find_new(setup: dict, prices: dict, universe: pd.DataFrame | None = None, day: str | None = None) -> pd.DataFrame:
@@ -221,15 +273,24 @@ def _fmt(v, f) -> str:
 
 
 def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_url: str = "",
-                inline: str = "cid") -> tuple[str, str, dict[str, bytes]]:
-    """Ritorna (oggetto, html, immagini). inline="cid" per la mail, "data" per l'anteprima nella dashboard."""
+                inline: str = "cid", mode: str = "new") -> tuple[str, str, dict[str, bytes]]:
+    """Ritorna (oggetto, html, immagini). inline="cid" per la mail, "data" per l'anteprima nella dashboard.
+    mode="last10": gli ultimi segnali del setup, con l'etichetta verde NEW su quelli dell'ultima seduta."""
     d = pd.Timestamp(day)
     day_txt = f"{d:%b} {d.day}, {d.year}" if day else ""
     n = len(new)
-    subject = (f"PB Screener · {n} new signal{'s' if n != 1 else ''} · {setup_name} · {day_txt}" if n
-               else f"PB Screener · no new signals · {setup_name} · {day_txt}")
+    last10 = mode == "last10"
+    n_new = int(new["_new"].sum()) if last10 and "_new" in new else n
+    if last10:
+        subject = (f"PB Screener · {n_new} new · latest {n} signals · {setup_name} · {day_txt}" if n
+                   else f"PB Screener · no signals · {setup_name} · {day_txt}")
+    else:
+        subject = (f"PB Screener · {n} new signal{'s' if n != 1 else ''} · {setup_name} · {day_txt}" if n
+                   else f"PB Screener · no new signals · {setup_name} · {day_txt}")
     T, B, P = "#e2e8f0", "#1f2a3d", "#131c2e"
     cols = email_columns(new)
+    if last10:      # data del segnale dopo il ticker
+        cols = cols[:1] + [("signal_date", "Signal date", None)] + cols[1:]
     head = "".join(f'<th style="text-align:left;padding:8px 10px;border-bottom:1px solid {B};color:{T};'
                    f'font-size:12px;font-weight:600">{h}</th>' for _, h, _ in cols)
     rows, images, charts = [], {}, []
@@ -243,8 +304,12 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
             if c == "upside_to_target" and v is not None and pd.notna(v):
                 color = "#22c55e" if v > 0 else "#ef4444"
             weight = "700" if c == "symbol" else "400"
+            txt = _fmt(str(v)[:10] if c == "signal_date" and v is not None else v, f)
+            if c == "symbol" and last10 and bool(r.get("_new")):
+                txt += ('&nbsp;<span style="background:#22c55e;color:#052e16;font-size:10px;font-weight:800;'
+                        'padding:2px 6px;border-radius:4px;letter-spacing:.05em">NEW</span>')
             cells.append(f'<td style="padding:8px 10px;border-bottom:1px solid {B};color:{color};font-size:13px;'
-                         f'font-weight:{weight};white-space:nowrap">{_fmt(v, f)}</td>')
+                         f'font-weight:{weight};white-space:nowrap">{txt}</td>')
         rows.append("<tr>" + "".join(cells) + "</tr>")
         sym = r["symbol"]
         if i < MAX_CHARTS and sym in prices:
@@ -265,7 +330,8 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
         if n > MAX_CHARTS:
             body += f'<p style="color:{T};font-size:12px">Charts shown for the first {MAX_CHARTS} tickers.</p>'
     else:
-        body = f'<p style="color:{T};font-size:14px">No ticker entered the screener on this session.</p>'
+        body = (f'<p style="color:{T};font-size:14px">No ticker currently meets this setup.</p>' if last10 else
+                f'<p style="color:{T};font-size:14px">No ticker entered the screener on this session.</p>')
     link = (f'<p style="margin:22px 0 0"><a href="{html.escape(app_url)}" style="color:#2dd4bf;font-size:13px">'
             f'Open PB Technical Screener</a></p>') if app_url else ""
     page = (f'<div style="background:#0b1120;padding:24px 18px;font-family:Inter,Segoe UI,Roboto,Arial,sans-serif">'
@@ -274,7 +340,7 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
             f'<span style="color:#2dd4bf">SCREENER</span></div>'
             f'<div style="margin:16px 0 14px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:{T}">'
             f'<span style="color:#2dd4bf;font-weight:700">{html.escape(setup_name)}</span>'
-            f'&nbsp;&nbsp;·&nbsp;&nbsp;new signals on {day_txt}</div>'
+            f'&nbsp;&nbsp;·&nbsp;&nbsp;{"latest signals · prices of " if last10 else "new signals on "}{day_txt}</div>'
             f'{body}{link}'
             f'<p style="color:{T};font-size:11px;margin-top:26px;opacity:.85">Technical screening tool, not investment '
             f'advice. You receive this email because alerts are enabled in PB Technical Screener (tab Alerts).</p>'

@@ -70,8 +70,11 @@ def us_market_closed_today() -> bool:
     return now.weekday() < 5 and now.hour >= 16
 
 
-def send_alerts(userdata: Path | None, default_cfg: dict) -> None:
-    """Email ai utenti con alert attivi: i titoli entrati oggi nello screener scelto."""
+def send_alerts(userdata: Path | None, default_cfg: dict, slot: str = "close",
+                prices: dict | None = None, univ: pd.DataFrame | None = None) -> None:
+    """Email degli alert degli utenti. slot="close": alert «dopo la chiusura USA» (subito dopo l'aggiornamento);
+    slot="hourly": alert a orario fisso il cui orario (ora italiana) è appena passato. Ogni alert parte una sola
+    volta per seduta (registro alerts/sent.json nel ramo userdata)."""
     smtp = {"host": os.environ.get("SMTP_HOST", ""), "port": os.environ.get("SMTP_PORT", ""),
             "user": os.environ.get("SMTP_USER", ""), "password": os.environ.get("SMTP_PASSWORD", ""),
             "sender": os.environ.get("SMTP_SENDER", "")}
@@ -81,58 +84,79 @@ def send_alerts(userdata: Path | None, default_cfg: dict) -> None:
     if not userdata or not userdata.exists():
         print("Alert: nessun dato utenti.")
         return
-    prices, univ = pricedb.load_all()
-    day = alerts.last_session(prices)
-    today = str(pd.Timestamp.now(tz="America/New_York").date())
-    if day != today:
-        print(f"Alert: l'ultima seduta nel database è {day}, non oggi ({today}): mercato chiuso, nessuna email.")
+    now = pd.Timestamp.now(tz="Europe/Rome")
+    wanted = []        # (cartella utente, alert)
+    for f in sorted(userdata.glob("users/*/alerts.json")):
+        try:
+            for a in alerts.normalize(json.loads(f.read_text(encoding="utf-8"))):
+                if not (a["enabled"] and a["email"]):
+                    continue
+                if (slot == "close" and a["time"] == "close") or (slot == "hourly" and alerts.due(a["time"], now)):
+                    wanted.append((f.parent, a))
+        except Exception as e:
+            print(f"Alert: impostazioni illeggibili per {f.parent.name}: {e}")
+    if not wanted:
+        print(f"Alert ({slot}): nessun alert da inviare ora.")
         return
-    # una sola volta per seduta (il workflow parte due volte per seguire l'ora legale)
-    log = None
+    if prices is None:
+        prices, univ = pricedb.load_all()
+    day = alerts.last_session(prices)
+    if slot == "close":
+        today = str(pd.Timestamp.now(tz="America/New_York").date())
+        if day != today:
+            print(f"Alert: l'ultima seduta nel database è {day}, non oggi ({today}): mercato chiuso, nessuna email.")
+            return
+    log, done = None, {}
     repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("ALERTS_TOKEN")
     if repo and token:
         from scanner.storage import GitHubStore
         log = GitHubStore(repo, token, "userdata")
         try:
-            if json.loads(log.read_text("alerts/sent.json") or "{}").get("day") == day:
-                print(f"Alert: email del {day} già inviate.")
-                return
+            done = json.loads(log.read_text("alerts/sent.json") or "{}").get("alerts") or {}
         except Exception:
-            pass
+            done = {}
     app_url = os.environ.get("APP_URL", "")
     cache, sent = {}, 0
-    for f in sorted(userdata.glob("users/*/alerts.json")):
+    for folder, a in wanted:
+        key = f"{folder.name}:{a['id']}"
+        if done.get(key) == day:
+            print(f"Alert {a['id']}: seduta del {day} già inviata.")
+            continue
         try:
-            st = {**alerts.DEFAULT, **json.loads(f.read_text(encoding="utf-8"))}
-            if not (st["enabled"] and st["email"]):
-                continue
-            cfg_file = f.parent / "config" / "setups.yaml"
+            cfg_file = folder / "config" / "setups.yaml"
             setups = (yaml.safe_load(cfg_file.read_text(encoding="utf-8")) or {}).get("setups") if cfg_file.exists() else None
-            setup = alerts.resolve_setup(st, setups or default_cfg["setups"])
+            setup = alerts.resolve_setup(a, setups or default_cfg["setups"])
             if not setup:
                 continue
-            k = json.dumps(setup, sort_keys=True, default=str)
+            k = (json.dumps(setup, sort_keys=True, default=str), a["mode"])
             if k not in cache:
-                cache[k] = alerts.find_new(setup, prices, univ, day)
-            new = cache[k]
-            if new.empty and not st["send_empty"]:
+                cache[k] = alerts.select(setup, prices, univ, day, a["mode"])
+            rows = cache[k]
+            n_new = int(rows["_new"].sum()) if len(rows) and "_new" in rows else 0
+            if not a["send_empty"] and (n_new == 0 if a["mode"] == "new" else rows.empty):
+                done[key] = day
                 continue
-            subject, page, images = alerts.build_email(setup["name"], day, new, prices, app_url)
-            for to in alerts.recipients(st["email"]):     # una copia per indirizzo
+            subject, page, images = alerts.build_email(setup["name"], day, rows, prices, app_url, mode=a["mode"])
+            for to in alerts.recipients(a["email"]):     # una copia per indirizzo
                 if not alerts.valid(to):
                     continue
                 try:
                     alerts.send_email(smtp, to, subject, page, images)
                     sent += 1
-                    print(f"Alert: inviata a {to[:3]}… ({len(new)} titoli)")
+                    print(f"Alert {a['id']}: inviata a {to[:3]}… ({len(rows)} titoli, {n_new} nuovi)")
                 except Exception as e:
-                    print(f"Alert: invio a {to[:3]}… non riuscito: {e}")
+                    print(f"Alert {a['id']}: invio a {to[:3]}… non riuscito: {e}")
+            done[key] = day
         except Exception as e:
-            print(f"Alert: errore per {f.parent.name}: {e}")
-    print(f"Alert: {sent} email inviate per la seduta del {day}.")
+            print(f"Alert {a['id']}: errore per {folder.name}: {e}")
+    print(f"Alert ({slot}): {sent} email inviate per la seduta del {day}.")
     if log is not None:
         try:
-            log.write_text("alerts/sent.json", json.dumps({"day": day, "sent": sent}), f"Alert del {day}")
+            try:      # rilegge e unisce: l'altro workflow potrebbe aver scritto nel frattempo
+                latest = json.loads(log.read_text("alerts/sent.json") or "{}").get("alerts") or {}
+            except Exception:
+                latest = {}
+            log.write_text("alerts/sent.json", json.dumps({"alerts": {**latest, **done}}), f"Alert del {day} ({slot})")
         except Exception as e:
             print(f"Alert: registro non aggiornato: {e}")
 
@@ -145,7 +169,13 @@ def main():
     ap.add_argument("--alerts", action="store_true", help="dopo l'aggiornamento invia le email di alert")
     ap.add_argument("--after-close", action="store_true",
                     help="esegue solo dopo la chiusura USA di oggi (per le esecuzioni programmate)")
+    ap.add_argument("--alerts-hourly", type=Path, default=None, metavar="CARTELLA_PREZZI",
+                    help="solo email degli alert a orario fisso, con i prezzi esportati (prices.parquet) in questa cartella")
     args = ap.parse_args()
+    if args.alerts_hourly:
+        prices, univ = pricedb.load_parquet(args.alerts_hourly)
+        send_alerts(args.userdata, load_config(), "hourly", prices, univ)
+        return
     if args.after_close and not us_market_closed_today():
         print("Mercato USA non ancora chiuso: questa esecuzione non fa nulla (c'è quella dell'ora dopo).")
         return
