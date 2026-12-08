@@ -1,0 +1,45 @@
+[
+ {
+  "id": "1a257570378",
+  "name": "RSI bullish divergence \u2013 weekly \u00b7 long",
+  "setup": "RSI bullish divergence \u2013 weekly",
+  "created": "2026-12-08T20:27:30.040456",
+  "ui": {
+   "sy_dir": "long",
+   "sy_entry": "open",
+   "sy_entry_valid": 3,
+   "sy_sl_type": "atr",
+   "sy_tp_type": "none",
+   "sy_trail_type": "none",
+   "sy_time_unit": "w",
+   "sy_cost": 0.1,
+   "sy_one": false,
+   "sy_mode": "all",
+   "sy_n": 200,
+   "sy_capital": 10000,
+   "sy_maxpos": 4,
+   "sy_size": 25.0,
+   "sy_sl_pct": 8.0,
+   "sy_sl_atr": 3.0,
+   "sy_sl_low": 10.0,
+   "sy_tp_pct": 20.0,
+   "sy_tp_r": 3.0,
+   "sy_tp_atr": 4.0,
+   "sy_trail_pct": 10.0,
+   "sy_trail_atr": 3.0,
+   "sy_time_d": 20,
+   "sy_time_w": 20
+  },
+  "from": "1999-01-01",
+  "to": "2026-12-08",
+  "seed": 0,
+  "kpi": {
+   "n": 504,
+   "win": 0.48412698412698413,
+   "mean": 0.10555352368560282,
+   "pf": 2.455593099689915,
+   "cagr": 0.10401386360926246,
+   "dd": -0.6011129019556307
+  }
+ }
+]
