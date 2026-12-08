@@ -413,8 +413,10 @@ function serialize() {
     if (!o) return;
     const need = Math.max(1, (o.totalStep || 2) - 1);
     if (!o.points || o.points.length < need || o.points.some(p => p.value == null)) return;  // disegno incompleto
-    out.push({ name: o.name, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })),
-               extendData: o.extendData ?? null, styles: o.styles ?? null });
+    const d = { name: o.name, points: o.points.map(p => ({ timestamp: p.timestamp, value: p.value })),
+               extendData: o.extendData ?? null, styles: o.styles ?? null };
+    if (paneOf[id]) d.pane = paneOf[id];
+    out.push(d);
   });
   return out;
 }
@@ -456,6 +458,7 @@ const SMA_COLORS = ["#f59e0b", "#3b82f6", "#a855f7"];
 const EMA_COLOR = "#e879f9", RSI_COLOR = "#a78bfa";
 const PANE_H = { VOL: 70, RSI: 95, MACD: 95 };
 let prefs = null, prefsJson = "", prefsDirty = false, prefsTimer = null, managed = [], levelIds = [];
+let rsiPaneId = null, paneOf = {};    // disegni sul pannello RSI (es. linea della divergenza)
 
 // La libreria vuole lo stile COMPLETO dell'indicatore: parto da quello base e cambio solo le linee.
 function indStyles(lines) {
@@ -470,6 +473,7 @@ function num(v, d, lo, hi) { v = parseFloat(v); if (!isFinite(v)) return d; retu
 function applyIndicators() {
   if (!chart || !prefs) return;
   levelIds.forEach(id => chart.removeOverlay({ id })); levelIds = [];
+  rsiPaneId = null;
   managed.slice().reverse().forEach(m => { try { chart.removeIndicator(m.paneId, m.name); } catch (e) {} });
   managed = [];
   const p = prefs;
@@ -499,6 +503,7 @@ function applyIndicators() {
     const id = chart.createIndicator({ name: "RSI", precision: 1, calcParams: [p.rsi.period], styles: indStyles([{ color: RSI_COLOR, size: 1.4 }]) },
       false, { height: PANE_H.RSI });
     managed.push({ paneId: id, name: "RSI" }); extra += PANE_H.RSI;
+    rsiPaneId = id;
     const t0 = args.candles.length ? args.candles[0][0] : 0;
     [70, 30].forEach(v => {
       const oid = chart.createOverlay({ name: "horizontalStraightLine", points: [{ timestamp: t0, value: v }], lock: true,
@@ -626,7 +631,7 @@ function syncPrefs(p) {
 function build(a) {
   const el = document.getElementById("chart");
   building = true;
-  if (chart) { klinecharts.dispose(el); ids.clear(); managed = []; levelIds = []; }
+  if (chart) { klinecharts.dispose(el); ids.clear(); managed = []; levelIds = []; paneOf = {}; rsiPaneId = null; }
   el.style.height = ((a.height || 480) + 28 + 165) + "px";
   curTf = a.timeframe || "W";
   chart = klinecharts.init(el, {
@@ -682,8 +687,11 @@ function build(a) {
   needFit = true; touched = false;
   fitView();
   (a.overlays || []).forEach(o => {
-    const id = chart.createOverlay(Object.assign({}, o, callbacks()));
-    if (id) ids.add(id);
+    const onRsi = o.pane === "rsi";
+    if (onRsi && !rsiPaneId) return;                     // pannello RSI spento
+    const oo = Object.assign({}, o, callbacks()); delete oo.pane;
+    const id = onRsi ? chart.createOverlay(oo, rsiPaneId) : chart.createOverlay(oo);
+    if (id) { ids.add(id); if (onRsi) paneOf[id] = "rsi"; }
   });
   document.getElementById("sym").textContent = a.symbol;
   updateHeader(a);

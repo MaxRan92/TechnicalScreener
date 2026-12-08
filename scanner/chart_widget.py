@@ -106,6 +106,10 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
                     "points": [{"timestamp": _ms(overlay.t1), "value": float(overlay.p1)},
                                {"timestamp": _ms(overlay.t2), "value": float(overlay.p2)}],
                     "styles": {"line": {"color": color, "size": 2}}})
+        out.append({"name": "segment", "pane": "rsi",     # la linea dell'RSI, nel suo pannello
+                    "points": [{"timestamp": _ms(overlay.t1), "value": float(overlay.r1)},
+                               {"timestamp": _ms(overlay.t2), "value": float(overlay.r2)}],
+                    "styles": {"line": {"color": color, "size": 2}}})
         for tt, pp, rr in ((overlay.t1, overlay.p1, overlay.r1), (overlay.t2, overlay.p2, overlay.r2)):
             out.append({"name": "simpleAnnotation", "points": [{"timestamp": _ms(tt), "value": float(pp)}],
                         "extendData": f"{'LL' if bull else 'HH'} · RSI {rr:.0f}" if tt == overlay.t2 else f"RSI {rr:.0f}",

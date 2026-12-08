@@ -149,8 +149,11 @@ def compute_overlay(daily: pd.DataFrame, setup: dict):
 
 def default_tf(setup: dict | None) -> str:
     """Timeframe con cui aprire il grafico: settimanale per basi e canali, giornaliero per gli altri setup."""
-    types = {c["type"] for c in (setup or {}).get("conditions", [])}
+    conds = (setup or {}).get("conditions", [])
+    types = {c["type"] for c in conds}
     if not types or types & {"lateral_base", "weekly_channel"}:
+        return "W"
+    if any(c.get("params", {}).get("timeframe") == "W" for c in conds):    # es. divergenza settimanale
         return "W"
     return "D"
 
@@ -818,7 +821,7 @@ with tab_scan:
             cards = setups_now + [None]
             for row0 in range(0, len(cards), 4):
                 cols = st.columns(4, gap="medium")
-                for col, stp in zip(cols, cards[row0:row0 + 4]):
+                for j_, (col, stp) in enumerate(zip(cols, cards[row0:row0 + 4])):
                     if stp is None:    # tessera "New setup"
                         with col.container(border=True, key="tile_new"):
                             st.html(f'<div class="lib-new"><div class="lib-name">{t("lib.new")}</div>'
@@ -858,7 +861,7 @@ with tab_scan:
                             (f" · <b>{t('lib.new_n', n=k_new)}</b>" if k_new else "")
                     else:
                         stats = t("lib.not_run")
-                    with col.container(border=True, key="tile_open" if is_open else f"tile_{row0}_{stp['name'][:20]}"):
+                    with col.container(border=True, key="tile_open" if is_open else f"tile_{row0 + j_}"):
                         st.html(library.tile_html(stp, stats))
                         if st.button(t("lib.opened") if is_open else t("lib.open"), width="stretch",
                                      type="primary" if is_open else "secondary", key=f"lib_open_{stp['name']}",

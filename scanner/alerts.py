@@ -125,7 +125,7 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
             ax.plot([xx], [yy], marker="o", markersize=9, markerfacecolor="none", markeredgecolor="#facc15", markeredgewidth=1.4)
         ax.text(x2, overlay.p2, "  " + ("LL" if overlay.kind == "bullish" else "HH"), color="#facc15", fontsize=9,
                 fontweight="bold", va="top" if overlay.kind == "bullish" else "bottom")
-        if daily_mode:     # la stessa linea sull'RSI: minimo più alto (rialzista) / massimo più basso (ribassista)
+        if daily_mode or overlay.timeframe == "W":     # la linea sull'RSI: minimo più alto / massimo più basso
             axr.plot([x1, x2], [overlay.r1, overlay.r2], color="#facc15", linewidth=1.6)
             for xx, yy in ((x1, overlay.r1), (x2, overlay.r2)):
                 axr.plot([xx], [yy], marker="o", markersize=8, markerfacecolor="none", markeredgecolor="#facc15", markeredgewidth=1.3)
