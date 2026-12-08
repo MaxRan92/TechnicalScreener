@@ -890,47 +890,115 @@ def stats(tr: pd.DataFrame) -> dict:
     }
 
 
-def portfolio(tr: pd.DataFrame, capital: float = 10_000, max_pos: int = 10, size: float = 0.10) -> dict:
-    """Capitale con posizioni contemporanee: i trade in ordine di ingresso, ciascuno con `size` del
-    capitale realizzato, al massimo `max_pos` aperti insieme (gli altri saltati). Interesse composto."""
-    x = tr[tr["reason"].isin(CLOSED)].sort_values(["entry_day", "symbol"])
+def _port_run(entry: np.ndarray, exit_: np.ndarray, ret: np.ndarray, order: np.ndarray, capital: float,
+              max_pos: int, size: float):
+    """Un portafoglio: trade in `order`, ciascuno con `size` del capitale realizzato, al massimo `max_pos`
+    aperti insieme (gli altri saltati). Restituisce capitale finale, curva (giorno, capitale), presi, saltati e
+    la cronologia (giorno, posizioni aperte, quota del capitale investita)."""
     import heapq
     eq = float(capital)
     heap: list = []
-    curve = []
+    curve, tl = [], []
     taken = skipped = 0
-    peak_open = 0
-    for a, b, r in zip(x["entry_day"].to_numpy(), x["exit_day"].to_numpy(), x["ret"].to_numpy()):
+    inv = 0.0
+    for i in order:
+        a = entry[i]
         while heap and heap[0][0] < a:
-            d_, pnl = heapq.heappop(heap)
+            d_, pnl, al = heapq.heappop(heap)
             eq += pnl
+            inv -= al
             curve.append((d_, eq))
+            tl.append((d_, len(heap), inv / eq if eq > 0 else 0.0))
         if len(heap) >= max_pos:
             skipped += 1
             continue
-        alloc = eq * size
-        heapq.heappush(heap, (int(b), alloc * float(r)))
+        al = eq * size
+        heapq.heappush(heap, (int(exit_[i]), al * float(ret[i]), al))
+        inv += al
         taken += 1
-        peak_open = max(peak_open, len(heap))
+        tl.append((int(a), len(heap), inv / eq if eq > 0 else 0.0))
     while heap:
-        d_, pnl = heapq.heappop(heap)
+        d_, pnl, al = heapq.heappop(heap)
         eq += pnl
+        inv -= al
         curve.append((d_, eq))
-    if not curve:
-        return {"curve": pd.DataFrame(columns=["date", "equity", "dd"]), "final": capital, "ret": 0.0, "cagr": 0.0,
-                "dd": 0.0, "taken": 0, "skipped": skipped, "years": 0.0}
+        tl.append((d_, len(heap), inv / eq if eq > 0 else 0.0))
+    return eq, curve, taken, skipped, tl
+
+
+def _order(entry: np.ndarray, rng: np.random.Generator) -> np.ndarray:
+    """Ordine di ingresso: per data; i segnali dello stesso giorno in ordine casuale."""
+    return np.lexsort((rng.random(len(entry)), entry))
+
+
+def _exposure(tl: list) -> float:
+    """Quota media del capitale investita, pesata sul tempo, dal primo ingresso all'ultima uscita."""
+    if len(tl) < 2:
+        return 0.0
+    d = np.array([x[0] for x in tl], float)
+    v = np.array([x[2] for x in tl], float)
+    span = d[-1] - d[0]
+    return float(np.sum(v[:-1] * np.diff(d)) / span) if span > 0 else 0.0
+
+
+def _max_dd(eqs: np.ndarray, capital: float) -> float:
+    return float(np.min(eqs / np.maximum.accumulate(np.maximum(eqs, capital)) - 1)) if len(eqs) else 0.0
+
+
+def portfolio(tr: pd.DataFrame, capital: float = 10_000, max_pos: int = 10, size: float = 0.10, seed: int = 0) -> dict:
+    """Capitale con posizioni contemporanee (interesse composto). I segnali dello stesso giorno entrano in ordine
+    casuale (seed fisso: stesso risultato a ogni apertura)."""
+    x = tr[tr["reason"].isin(CLOSED)]
+    entry, exit_, ret = (x[c].to_numpy() for c in ("entry_day", "exit_day", "ret"))
+    empty = {"curve": pd.DataFrame(columns=["date", "equity", "dd"]), "final": capital, "ret": 0.0, "cagr": 0.0, "dd": 0.0,
+             "taken": 0, "skipped": 0, "years": 0.0, "exposure": 0.0,
+             "timeline": pd.DataFrame(columns=["date", "open", "invested"])}
+    if not len(x):
+        return empty
+    final, curve, taken, skipped, tl = _port_run(entry, exit_, ret, _order(entry, np.random.default_rng(seed)),
+                                                 capital, max_pos, size)
     cv = pd.DataFrame(curve, columns=["day", "equity"]).groupby("day", as_index=False).last()
+    first_day = int(entry.min())
+    cv = pd.concat([pd.DataFrame({"day": [first_day], "equity": [float(capital)]}), cv], ignore_index=True)
     cv["date"] = pd.to_datetime(cv["day"], unit="D")
     cv["dd"] = cv["equity"] / cv["equity"].cummax().clip(lower=capital) - 1
-    first_day = int(x["entry_day"].min())
     yrs = max((int(cv["day"].iloc[-1]) - first_day) / 365.25, 1 / 365.25)
-    final = float(cv["equity"].iloc[-1])
     cagr = (final / capital) ** (1 / yrs) - 1 if final > 0 else -1.0
-    start_row = pd.DataFrame({"day": [first_day], "equity": [float(capital)], "date": [pd.to_datetime(first_day, unit="D")],
-                              "dd": [0.0]})
-    cv = pd.concat([start_row, cv], ignore_index=True)
-    return {"curve": cv[["date", "equity", "dd"]], "final": final, "ret": final / capital - 1, "cagr": float(cagr),
-            "dd": float(cv["dd"].min()), "taken": taken, "skipped": skipped, "years": yrs}
+    tld = pd.DataFrame(tl, columns=["day", "open", "invested"]).groupby("day", as_index=False).last()
+    tld["date"] = pd.to_datetime(tld["day"], unit="D")
+    return {"curve": cv[["date", "equity", "dd"]], "final": float(final), "ret": final / capital - 1, "cagr": float(cagr),
+            "dd": float(cv["dd"].min()), "taken": taken, "skipped": skipped, "years": yrs, "exposure": _exposure(tl),
+            "timeline": tld[["date", "open", "invested"]]}
+
+
+def portfolio_mc(tr: pd.DataFrame, capital: float = 10_000, max_pos: int = 10, size: float = 0.10,
+                 runs: int | None = None, seed: int = 1) -> dict:
+    """Monte Carlo: lo stesso portafoglio rifatto molte volte, ogni volta con un ordine casuale diverso dei segnali
+    che arrivano lo stesso giorno (la sola scelta arbitraria quando le posizioni non bastano per tutti)."""
+    x = tr[tr["reason"].isin(CLOSED)]
+    entry, exit_, ret = (x[c].to_numpy() for c in ("entry_day", "exit_day", "ret"))
+    n = len(x)
+    if not n:
+        return {"runs": pd.DataFrame(), "band": pd.DataFrame(), "n": 0, "ties": 0.0}
+    runs = runs or int(np.clip(2_500_000 // n, 50, 500))
+    rng = np.random.default_rng(seed)
+    first, last = int(entry.min()), int(exit_.max())
+    grid = np.unique(np.r_[np.arange(first, last, 14), last])
+    eq_grid = np.empty((runs, len(grid)))
+    rows = []
+    for k in range(runs):
+        final, curve, taken, skipped, tl = _port_run(entry, exit_, ret, _order(entry, rng), capital, max_pos, size)
+        dd_ = np.array([c[0] for c in curve], float)
+        ee = np.array([c[1] for c in curve], float)
+        pos = np.searchsorted(dd_, grid, side="right") - 1
+        eq_grid[k] = np.where(pos >= 0, ee[np.maximum(pos, 0)], capital)
+        yrs = max((dd_[-1] - first) / 365.25, 1 / 365.25)
+        rows.append({"final": final, "cagr": (final / capital) ** (1 / yrs) - 1 if final > 0 else -1.0,
+                     "dd": _max_dd(ee, capital), "exposure": _exposure(tl), "taken": taken})
+    q = np.percentile(eq_grid, [5, 25, 50, 75, 95], axis=0)
+    band = pd.DataFrame({"date": pd.to_datetime(grid, unit="D"), "p5": q[0], "p25": q[1], "p50": q[2], "p75": q[3], "p95": q[4]})
+    ties = float(pd.Series(entry).duplicated(keep=False).mean())
+    return {"runs": pd.DataFrame(rows), "band": band, "n": runs, "ties": ties}
 
 
 def by_year(tr: pd.DataFrame) -> pd.DataFrame:
@@ -1022,8 +1090,8 @@ def backtest(d: Path, rules: dict, sample: dict, port: dict, one_per: bool = Tru
         ctl = ctl.sample(n=DRIFT_MAX, random_state=1)
     ctr, cdr = _run(d, ctl, rules, DRIFT_MAX)
     ctr = ctr[ctr["reason"] <= 5]
-    return {"trades": tr, "stats": stats(tr), "port": portfolio(tr, port.get("capital", 10_000), int(port.get("max_pos", 10)),
-                                                                  port.get("size", 0.10)),
+    pargs = (port.get("capital", 10_000), int(port.get("max_pos", 10)), port.get("size", 0.10))
+    return {"trades": tr, "stats": stats(tr), "port": portfolio(tr, *pargs), "mc": portfolio_mc(tr, *pargs),
             "years": by_year(tr), "drift": dr, "ctrl_stats": stats(ctr), "ctrl_drift": cdr,
             "n_in_range": len(sel), "n_noentry": n_noentry, "n_skip": n_skip, "dropped": dropped,
             "n_symbols": int(tr["symbol"].nunique()) if len(tr) else 0}

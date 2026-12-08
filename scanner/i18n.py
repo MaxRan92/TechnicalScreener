@@ -542,10 +542,11 @@ S: dict[str, tuple[str, str]] = {
     "sy.maxpos": ("Max open positions", "Posizioni aperte al massimo"),
     "sy.size": ("Size per trade (% of capital)", "Dimensione per trade (% del capitale)"),
     "sy.leverage": ("Size × max positions = {x:.0%} of the capital: leverage.", "Dimensione × posizioni = {x:.0%} del capitale: leva."),
-    "sy.port_help": ("Trades are taken in date order, each with that share of the capital at the time; when the "
-                     "positions are all in use the new signals are skipped. Compounding.",
-                     "I trade vengono presi in ordine di data, ciascuno con quella quota del capitale del momento; quando le "
-                     "posizioni sono tutte occupate i nuovi segnali vengono saltati. Interesse composto."),
+    "sy.port_help": ("Trades are taken in date order (signals of the same day in random order), each with that share "
+                     "of the capital at the time; when the positions are all in use the new signals are skipped. Compounding.",
+                     "I trade vengono presi in ordine di data (i segnali dello stesso giorno in ordine casuale), ciascuno con "
+                     "quella quota del capitale del momento; quando le posizioni sono tutte occupate i nuovi segnali vengono "
+                     "saltati. Interesse composto."),
     "sy.no_signals": ("No signals in this period.", "Nessun segnale in questo periodo."),
     "sy.results": ("Results", "Risultati"),
     "sy.summary": ("{n} trades on {s} stocks · {a} → {b}", "{n} trade su {s} titoli · {a} → {b}"),
@@ -570,6 +571,33 @@ S: dict[str, tuple[str, str]] = {
     "sy.k_taken": ("Trades taken", "Trade presi"),
     "sy.k_streak": ("Max losing streak", "Perdite consecutive max"),
     "sy.k_t": ("t-stat", "t-stat"),
+    "sy.k_work": ("Capital at work (avg)", "Capitale al lavoro (media)"),
+    "sy.work_help": ("Average share of the capital invested in open positions, weighted by time, from the first entry "
+                     "to the last exit. The rest sits in cash.",
+                     "Quota media del capitale investita in posizioni aperte, pesata sul tempo, dal primo ingresso "
+                     "all'ultima uscita. Il resto resta in liquidità."),
+    "sy.ax_work": ("At work", "Al lavoro"),
+    "sy.mc_same": ("All the {n} portfolios came out identical: there were always enough free positions for the signals "
+                   "of the same day, so the order never mattered.",
+                   "I {n} portafogli sono venuti tutti identici: le posizioni libere sono sempre bastate per i segnali "
+                   "dello stesso giorno, quindi l'ordine non ha mai contato."),
+    "sy.mc_title": ("Monte Carlo · {n} portfolios", "Monte Carlo · {n} portafogli"),
+    "sy.mc_cap": ("When more signals arrive the same day than there are free positions, which ones get in is chance. "
+                  "The portfolio is rebuilt {n} times with a different random order of those signals "
+                  "({t} of the trades share their entry day with others). Teal line: one of them; light band: 90% of the "
+                  "portfolios; darker band: the middle 50%. A wide band means the result depends a lot on luck: "
+                  "more positions, smaller, make it narrower.",
+                  "Quando lo stesso giorno arrivano più segnali delle posizioni libere, quali entrano è un caso. Il "
+                  "portafoglio viene rifatto {n} volte con un ordine casuale diverso di quei segnali ({t} dei trade "
+                  "hanno lo stesso giorno di ingresso di altri). Linea verde: uno di questi; fascia chiara: il 90% dei "
+                  "portafogli; fascia scura: il 50% centrale. Una fascia larga vuol dire che il risultato dipende molto "
+                  "dalla fortuna: più posizioni, più piccole, la restringono."),
+    "sy.mc_final": ("Final capital · median", "Capitale finale · mediana"),
+    "sy.mc_cagr": ("CAGR · median", "CAGR · mediana"),
+    "sy.mc_cagr_rng": ("CAGR · 5th–95th pct", "CAGR · 5°–95° pct"),
+    "sy.mc_dd": ("Max drawdown · median", "Drawdown max · mediana"),
+    "sy.mc_dd_worst": ("Max drawdown · worst 5%", "Drawdown max · peggior 5%"),
+    "sy.mc_work": ("Capital at work · median", "Capitale al lavoro · mediana"),
     "sy.edge": ("**Random entries, same rules and period:** avg {m}, win rate {w} → the setup adds **{e}** per trade "
                 "and **{ew}** of win rate.",
                 "**Ingressi a caso, stesse regole e periodo:** media {m}, vincenti {w} → il setup aggiunge **{e}** per "
@@ -605,8 +633,10 @@ S: dict[str, tuple[str, str]] = {
                      "Andamento medio del prezzo dopo il segnale, a prescindere dalle regole di uscita (event study): verde "
                      "= media, bianco = mediana, fascia = 25°–75° percentile, grigio = ingressi a caso. Una linea sopra quella "
                      "grigia è il vantaggio del setup; dove si appiattisce è una durata naturale del trade."),
-    "sy.equity_cap": ("Capital {c} → {f} ({r}) in {y} years · CAGR {g} · max drawdown {d} · {k} trades taken, {s} skipped (positions full)",
-                      "Capitale {c} → {f} ({r}) in {y} anni · CAGR {g} · drawdown max {d} · {k} trade presi, {s} saltati (posizioni piene)"),
+    "sy.equity_cap": ("Capital {c} → {f} ({r}) in {y} years · CAGR {g} · max drawdown {d} · capital at work {w} on average · "
+                      "{k} trades taken, {s} skipped (positions full)",
+                      "Capitale {c} → {f} ({r}) in {y} anni · CAGR {g} · drawdown max {d} · capitale al lavoro in media {w} · "
+                      "{k} trade presi, {s} saltati (posizioni piene)"),
     "sy.mae_win": ("90% of the winning trades never went more than **{x}** against the entry: a tighter stop would cut winners.",
                    "Il 90% dei trade vincenti non è mai andato più del **{x}** contro l'ingresso: uno stop più stretto taglierebbe i vincenti."),
     "sy.mfe_loss": ("Half of the losing trades were up at least **{x}** at some point: a target or a trailing stop could save some of them.",

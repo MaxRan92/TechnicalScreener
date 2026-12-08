@@ -1303,8 +1303,12 @@ def save_sessions(items: list[dict], msg: str) -> None:
 
 
 def kp_html(items: list[tuple]) -> None:
-    st.html('<div class="tr-kpis">' + "".join(
-        f'<div><span>{html.escape(a)}</span><b class="{c}">{html.escape(b)}</b></div>' for a, b, c in items) + "</div>")
+    """Riquadri KPI: (etichetta, valore, classe colore[, spiegazione al passaggio del mouse])."""
+    def one(it):
+        a, b, c = it[:3]
+        tip = f' title="{html.escape(it[3])}"' if len(it) > 3 and it[3] else ""
+        return f'<div{tip}><span>{html.escape(a)}{" ⓘ" if tip else ""}</span><b class="{c}">{html.escape(b)}</b></div>'
+    st.html('<div class="tr-kpis">' + "".join(one(it) for it in items) + "</div>")
 
 
 def pick_row(df: pd.DataFrame, key: str, column_config: dict | None = None) -> int | None:
@@ -1992,8 +1996,8 @@ def sy_kpis(b: dict) -> None:
              (t("sy.k_payoff"), _num(s_["payoff"]), ""), (t("sy.k_days"), _num(s_["bars"], "{:.0f}"), ""),
              (t("sy.k_best"), _pct(s_["best"]), "pos"), (t("sy.k_worst"), _pct(s_["worst"]), "neg")])
     kp_html([(t("sy.k_final"), f"${p_['final']:,.0f}", _cls(p_["ret"])), (t("sy.k_cagr"), _pct(p_["cagr"]), _cls(p_["cagr"])),
-             (t("sy.k_dd"), _pct(p_["dd"]), "neg" if p_["dd"] < 0 else ""), (t("sy.k_taken"), f"{p_['taken']:,}", ""),
-             (t("sy.k_streak"), f"{s_['streak']}", ""), (t("sy.k_t"), _num(s_["tstat"]), "")])
+             (t("sy.k_dd"), _pct(p_["dd"]), "neg" if p_["dd"] < 0 else ""), (t("sy.k_work"), _pct(p_["exposure"], 0, False), "", t("sy.work_help")),
+             (t("sy.k_taken"), f"{p_['taken']:,}", ""), (t("sy.k_streak"), f"{s_['streak']}", "")])
     c = b["ctrl_stats"]
     if c.get("n", 0) >= 20:
         st.markdown(t("sy.edge", m=_pct(c["mean"], 2), w=_pct(c["win"], 1, False), e=_pct(s_["mean"] - c["mean"], 2),
@@ -2028,23 +2032,51 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
         st.caption(t("sy.pctiles", p5=_pct(s_["p5"]), p25=_pct(s_["p25"]), p50=_pct(s_["median"]), p75=_pct(s_["p75"]),
                      p95=_pct(s_["p95"])))
     with tabs[1]:
-        p_ = b["port"]
+        p_, mc = b["port"], b.get("mc") or {}
         cv = p_["curve"]
         if len(cv) > 1:
-            base = alt.Chart(cv).encode(x=alt.X("date:T", title=None))
-            lo_, hi_ = float(cv["equity"].min()), float(cv["equity"].max())
+            band = mc.get("band")
+            vals = [cv["equity"]] + ([band["p5"], band["p95"]] if band is not None and len(band) else [])
+            lo_, hi_ = float(min(v.min() for v in vals)), float(max(v.max() for v in vals))
             log_ = hi_ / max(lo_, 1) > 4                     # scala logaritmica solo se il capitale si moltiplica
             sc = (alt.Scale(type="log", domain=[lo_ * 0.95, hi_ * 1.05], nice=False) if log_
                   else alt.Scale(domain=[lo_ - (hi_ - lo_) * 0.08, hi_ + (hi_ - lo_) * 0.08], zero=False, nice=False))
-            eq = base.mark_line(color="#14b8a6", strokeWidth=2).encode(
-                y=alt.Y("equity:Q", title=t("sy.ax_equity"), scale=sc, axis=alt.Axis(format="$,.0f")),
-                tooltip=[alt.Tooltip("date:T"), alt.Tooltip("equity:Q", format="$,.0f")])
-            _show(eq, 260)
-            dd = base.mark_area(color="#ef4444", opacity=.45).encode(y=alt.Y("dd:Q", title=t("sy.ax_dd"), axis=alt.Axis(format="%")))
-            _show(dd, 110)
+            yax = alt.Y("equity:Q", title=t("sy.ax_equity"), scale=sc, axis=alt.Axis(format="$,.0f"))
+            layers = []
+            if band is not None and len(band):
+                b90 = alt.Chart(band).mark_area(color="#14b8a6", opacity=.12).encode(
+                    x=alt.X("date:T", title=None), y=alt.Y("p5:Q", title=t("sy.ax_equity"), scale=sc, axis=alt.Axis(format="$,.0f")),
+                    y2="p95:Q")
+                b50 = alt.Chart(band).mark_area(color="#14b8a6", opacity=.22).encode(x="date:T", y=alt.Y("p25:Q", scale=sc), y2="p75:Q")
+                layers += [b90, b50]
+            layers.append(alt.Chart(cv).mark_line(color="#2dd4bf", strokeWidth=2).encode(
+                x=alt.X("date:T", title=None), y=yax,
+                tooltip=[alt.Tooltip("date:T"), alt.Tooltip("equity:Q", format="$,.0f")]))
+            _show(alt.layer(*layers), 280)
+            dd = alt.Chart(cv).mark_area(color="#ef4444", opacity=.45).encode(
+                x=alt.X("date:T", title=None), y=alt.Y("dd:Q", title=t("sy.ax_dd"), axis=alt.Axis(format="%")))
+            _show(dd, 100)
+            tl = p_["timeline"].assign(invested=lambda d_: d_["invested"].clip(lower=0))
+            if len(tl):
+                work = alt.Chart(tl).mark_area(color="#38bdf8", opacity=.45, interpolate="step-after").encode(
+                    x=alt.X("date:T", title=None), y=alt.Y("invested:Q", title=t("sy.ax_work"), axis=alt.Axis(format="%")),
+                    tooltip=[alt.Tooltip("date:T"), alt.Tooltip("invested:Q", format=".0%", title=t("sy.ax_work")),
+                             alt.Tooltip("open:Q", title=t("sy.maxpos"))])
+                _show(work, 110)
             st.caption(t("sy.equity_cap", c=f"${float(st.session_state['sy_capital']):,.0f}", f=f"${p_['final']:,.0f}",
                          r=_pct(p_["ret"], 0), y=f"{p_['years']:.1f}", g=_pct(p_["cagr"]), d=_pct(p_["dd"]),
-                         k=f"{p_['taken']:,}", s=f"{p_['skipped']:,}"))
+                         w=_pct(p_["exposure"], 0, False), k=f"{p_['taken']:,}", s=f"{p_['skipped']:,}"))
+            runs = mc.get("runs")
+            if runs is not None and len(runs):
+                st.html(ui.section(t("sy.mc_title", n=mc["n"])))
+                q = lambda c, x: float(np.percentile(runs[c], x))
+                kp_html([(t("sy.mc_final"), f"${q('final', 50):,.0f}", _cls(q("final", 50) - float(st.session_state["sy_capital"]))),
+                         (t("sy.mc_cagr"), _pct(q("cagr", 50)), _cls(q("cagr", 50))),
+                         (t("sy.mc_cagr_rng"), f"{q('cagr', 5):+.1%} / {q('cagr', 95):+.1%}", ""),
+                         (t("sy.mc_dd"), _pct(q("dd", 50)), "neg"), (t("sy.mc_dd_worst"), _pct(q("dd", 5)), "neg"),
+                         (t("sy.mc_work"), _pct(q("exposure", 50), 0, False), "")])
+                same = q("final", 95) - q("final", 5) < 0.005 * float(st.session_state["sy_capital"])
+                st.caption(t("sy.mc_same", n=mc["n"]) if same else t("sy.mc_cap", n=mc["n"], t=_pct(mc["ties"], 0, False)))
     with tabs[2]:
         dr, cdr = b["drift"], b["ctrl_drift"]
         if dr is not None:
@@ -2197,9 +2229,11 @@ def sy_systems(setups_list: list[dict]) -> None:
         df = pd.DataFrame([{t("sy.c_name"): x["name"], t("sy.c_setup"): x["setup"], t("sy.k_trades"): x.get("kpi", {}).get("n"),
                             t("sy.k_win"): x.get("kpi", {}).get("win"), t("sy.k_mean"): x.get("kpi", {}).get("mean"),
                             t("sy.k_pf"): x.get("kpi", {}).get("pf"), t("sy.k_cagr"): x.get("kpi", {}).get("cagr"),
-                            t("sy.k_dd"): x.get("kpi", {}).get("dd"), t("sy.c_saved"): str(x.get("created", ""))[:10]} for x in items])
+                            t("sy.k_dd"): x.get("kpi", {}).get("dd"), t("sy.k_work"): x.get("kpi", {}).get("work"),
+                            t("sy.c_saved"): str(x.get("created", ""))[:10]} for x in items])
         pct = st.column_config.NumberColumn(format="percent")
         i = pick_row(df, "sy_tbl_systems", {t("sy.k_win"): pct, t("sy.k_mean"): pct, t("sy.k_cagr"): pct, t("sy.k_dd"): pct,
+                                            t("sy.k_work"): pct,
                                             t("sy.k_pf"): st.column_config.NumberColumn(format="%.2f")})
         st.caption(t("sy.pick_system"))
         if i is not None:
@@ -2228,7 +2262,7 @@ def sy_save(setup_name: str, b: dict) -> None:
                 "ui": {k: ss.get(k) for k in SY_KEYS}, "from": str(ss["sy_from"]), "to": str(ss["sy_to"]), "seed": ss.get("sy_seed", 0),
                 "kpi": {"n": s_.get("n"), "win": s_.get("win"), "mean": s_.get("mean"),
                         "pf": s_.get("pf") if np.isfinite(s_.get("pf", np.nan)) else None,
-                        "cagr": p_.get("cagr"), "dd": p_.get("dd")}}
+                        "cagr": p_.get("cagr"), "dd": p_.get("dd"), "work": p_.get("exposure")}}
         items = [y for y in load_systems() if y.get("name") != name] + [item]
         save_systems(items, f"Systematic: salva {name}")
         st.toast(t("sy.saved_ok", n=name))

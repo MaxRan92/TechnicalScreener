@@ -125,3 +125,15 @@ def test_low_stop_uses_saved_sessions_only():
     # minimo degli ultimi N giorni: con N oltre le sedute salvate si usano tutte quelle disponibili (0.99)
     r = run([(1.0, 1.01, 0.97, 0.98)] + FLAT, sl_type="low", sl=60)
     assert abs(r.stop0 - 0.99) < 1e-6 and sy.REASONS[int(r.reason)] == "SL"
+
+
+def test_exposure_and_monte_carlo():
+    tr = pd.DataFrame({"symbol": ["A"], "entry_day": [0], "exit_day": [10], "reason": [1], "ret": [0.1]})
+    pf = sy.portfolio(tr, capital=1000, max_pos=2, size=0.5)
+    assert abs(pf["exposure"] - 0.5) < 1e-9 and abs(pf["final"] - 1050) < 1e-9
+    # due segnali lo stesso giorno, una sola posizione: chi entra dipende dall'ordine
+    tr = pd.DataFrame({"symbol": ["A", "B"], "entry_day": [0, 0], "exit_day": [10, 10], "reason": [1, 0],
+                       "ret": [0.2, -0.1]})
+    mc = sy.portfolio_mc(tr, capital=1000, max_pos=1, size=1.0, runs=200)
+    finals = set(np.round(mc["runs"]["final"], 6))
+    assert finals == {1200.0, 900.0} and mc["ties"] == 1.0 and len(mc["band"]) >= 1
