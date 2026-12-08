@@ -17,7 +17,7 @@ import streamlit as st
 import yaml
 
 from scanner import (alerts, chart_widget, data, drawings, history, i18n, library, pricedb, remote, saved, sessions,
-                     training, ui, watchlist)
+                     systematic, training, ui, watchlist)
 from scanner import indicators as ind
 from scanner.i18n import fmt_date, fmt_ts, n_tickers, t
 from scanner.scan import (add_signal_dates, load_user_config, loosest_filters, public_columns, run_setup,
@@ -610,14 +610,15 @@ if CLOUD:   # account (prima era nel pannello laterale)
              f'{html.escape(t("sb.admin")) if IS_ADMIN else ""}</div>')
     _a2.button(t("login.logout"), on_click=st.logout, width="stretch", key="btn_logout")
 
-_tab_keys = ["scanner", "watchlist", "chart", "saved", "training", "leaderboard", "alerts"] + (["users"] if CLOUD and IS_ADMIN else [])
+_tab_keys = (["scanner", "watchlist", "chart", "saved", "training", "leaderboard", "systematic", "alerts"]
+             + (["users"] if CLOUD and IS_ADMIN else []))
 _tab_labels = {k: t(f"tab.{k}") for k in _tab_keys}
 _goto = st.session_state.pop("goto_tab", None)       # passaggio a un'altra scheda chiesto dal codice
 if _goto in _tab_labels:
     st.session_state["main_tabs"] = _tab_labels[_goto]
 _tabs = st.tabs(list(_tab_labels.values()), key="main_tabs", on_change="rerun")
-tab_scan, tab_watch, tab_chart, tab_saved, tab_train, tab_board, tab_alerts = _tabs[:7]
-tab_users = _tabs[7] if len(_tabs) > 7 else None
+tab_scan, tab_watch, tab_chart, tab_saved, tab_train, tab_board, tab_sys, tab_alerts = _tabs[:8]
+tab_users = _tabs[8] if len(_tabs) > 8 else None
 
 # --------------------------------------------------------------------------- #
 # Setup aperto nella libreria dello Scanner (usato anche da Search e Watchlist per base e canale)
@@ -1705,6 +1706,592 @@ with tab_board:
         st.info(t("tr.no_archive"))
     else:
         board(load_sessions())
+
+
+# --------------------------------------------------------------------------- #
+# Scheda Systematic: backtest di un trading system su tutto l'archivio storico
+# --------------------------------------------------------------------------- #
+SYS_DIR = ROOT / "data_cache" / "systematic"
+SYS_FILE = "systematic/systems.json"
+SIG_FILE = "systematic/signals/{key}.csv.gz"
+SIG_INFO = "systematic/signals/{key}.json"
+EPOCH = pd.Timestamp("1970-01-01")
+# valore iniziale dei campi numerici per ogni tipo (ogni tipo ha il suo campo: cambiando tipo non si mescolano)
+SY_VALS = {"sl": {"pct": 8.0, "atr": 2.0, "low": 10.0}, "tp": {"pct": 20.0, "r": 3.0, "atr": 4.0},
+           "trail": {"pct": 10.0, "atr": 3.0}, "time": {"d": 20, "w": 8}}
+SY_KEYS = ["sy_dir", "sy_entry", "sy_entry_valid", "sy_sl_type", "sy_tp_type", "sy_trail_type", "sy_time_unit",
+           "sy_cost", "sy_one", "sy_mode", "sy_n", "sy_capital", "sy_maxpos", "sy_size"] + \
+          [f"sy_{k}_{x}" for k, d_ in SY_VALS.items() for x in d_]
+
+
+def sy_init() -> None:
+    ss = st.session_state
+    defaults = {"sy_dir": "long", "sy_entry": "open", "sy_entry_valid": 3, "sy_sl_type": "atr", "sy_tp_type": "r",
+                "sy_trail_type": "none", "sy_time_unit": "w", "sy_cost": 0.10, "sy_one": True, "sy_mode": "all",
+                "sy_n": 200, "sy_capital": 10_000, "sy_maxpos": 10, "sy_size": 10.0, "sy_seed": 0,
+                "sy_from": pd.Timestamp("1999-01-01").date(), "sy_to": pd.Timestamp.today().date()}
+    for k, v in defaults.items():
+        ss.setdefault(k, v)
+    for k, d_ in SY_VALS.items():
+        for x, v in d_.items():
+            ss.setdefault(f"sy_{k}_{x}", v)
+
+
+def sy_rules() -> dict:
+    ss = st.session_state
+    sl_t, tp_t, tr_t, tu = ss["sy_sl_type"], ss["sy_tp_type"], ss["sy_trail_type"], ss["sy_time_unit"]
+    val = lambda k, x: float(ss.get(f"sy_{k}_{x}", 0) or 0)
+    return {"direction": ss["sy_dir"] or "long", "entry": ss["sy_entry"], "entry_valid": int(ss["sy_entry_valid"]),
+            "sl_type": sl_t, "sl": (val("sl", sl_t) / 100 if sl_t == "pct" else val("sl", sl_t)) if sl_t != "none" else 0,
+            "tp_type": tp_t, "tp": (val("tp", tp_t) / 100 if tp_t == "pct" else val("tp", tp_t)) if tp_t != "none" else 0,
+            "trail_type": tr_t, "trail": (val("trail", tr_t) / 100 if tr_t == "pct" else val("trail", tr_t)) if tr_t != "none" else 0,
+            "time_unit": tu, "time": int(val("time", tu)) if tu != "none" else 0, "cost": float(ss["sy_cost"]) / 100}
+
+
+def sy_day(d) -> int:
+    return int((pd.Timestamp(d) - EPOCH).days)
+
+
+def sy_date(n) -> str:
+    return fmt_date(pd.Timestamp(int(n), unit="D")) if n is not None and int(n) >= 0 else "–"
+
+
+def sy_iso(n) -> str:
+    return str(pd.Timestamp(int(n), unit="D").date()) if n is not None and int(n) >= 0 else ""
+
+
+@st.cache_data(show_spinner=False, ttl=900, max_entries=20)
+def sy_stored(user: str, key: str) -> tuple[bytes | None, dict]:
+    """Segnali salvati nello storage (per ricostruire i percorsi dopo un riavvio dell'app)."""
+    try:
+        b = STORE.read_bytes(SIG_FILE.format(key=key))
+        info = json.loads(STORE.read_text(SIG_INFO.format(key=key)) or "{}") if b else {}
+        return b, info
+    except Exception:
+        return None, {}
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def sy_backtest(dir_s: str, ver: str, rules_j: str, sample_j: str, port_j: str, one: bool) -> dict:
+    return systematic.backtest(Path(dir_s), json.loads(rules_j), json.loads(sample_j), json.loads(port_j), one)
+
+
+@st.cache_data(show_spinner=False, max_entries=8)
+def sy_optimize(dir_s: str, ver: str, rules_j: str, sample_j: str, sls: tuple, tps: tuple, tp_type: str) -> pd.DataFrame:
+    return systematic.optimize(Path(dir_s), json.loads(rules_j), json.loads(sample_j), list(sls), list(tps), tp_type)
+
+
+def load_systems() -> list[dict]:
+    try:
+        return json.loads(STORE.read_text(SYS_FILE) or "[]")
+    except Exception:
+        return []
+
+
+def save_systems(items: list[dict], msg: str) -> None:
+    STORE.write_text(SYS_FILE, json.dumps(items, indent=1, default=str), msg)
+
+
+def sy_job_cfg(mode: str, key: str, setup_: dict) -> dict:
+    return {"mode": mode, "key": key, "setup": setup_, "hist_dir": str(HIST_DIR), "archive": stamp_h,
+            "repo": GH_REPO if CLOUD else None, "fresh": True}
+
+
+def sy_start(d: Path, cfg_: dict) -> None:
+    systematic.start(d, cfg_, token=GH_TOKEN if CLOUD else None, root=ROOT)
+
+
+def _pct(x, digits=1, sign=True) -> str:
+    if x is None or (isinstance(x, float) and not np.isfinite(x)):
+        return "–"
+    return f"{x:+.{digits}%}" if sign else f"{x:.{digits}%}"
+
+
+def _num(x, fmt="{:.2f}") -> str:
+    return fmt.format(x) if x is not None and np.isfinite(x) else "–"
+
+
+def _cls(x) -> str:
+    return "" if x is None or not np.isfinite(x) or x == 0 else ("pos" if x > 0 else "neg")
+
+
+AX = dict(labelColor="#e2e8f0", titleColor="#e2e8f0", gridColor="#152033", domainColor="#334155")
+
+
+def _show(chart, h=260) -> None:
+    st.altair_chart(chart.properties(height=h).configure_view(strokeWidth=0).configure(background="transparent")
+                    .configure_axis(**AX), width="stretch")
+
+
+def sy_signal_box(d: Path, key: str, setup_: dict) -> dict:
+    """Stato dei segnali storici del setup: ricerca, avanzamento, ripristino dopo un riavvio, salvataggio."""
+    s_ = systematic.status(d)
+    running = systematic.is_running(d)
+    others = [p for p in systematic.running_jobs(SYS_DIR) if p != d]
+    stored, info = sy_stored(EMAIL or "", key)
+    # dopo un riavvio dell'app la cartella è vuota: si ricostruisce dai segnali salvati (pochi minuti)
+    if not s_ and stored and not others and not running:
+        d.mkdir(parents=True, exist_ok=True)
+        (d / "signals_in.csv.gz").write_bytes(stored)
+        sy_start(d, {**sy_job_cfg("rebuild", key, setup_), "archive": info.get("archive", "")})
+        (d / "uploaded").write_text(info.get("archive", ""))
+        s_, running = systematic.status(d), True
+
+    if running:
+        @st.fragment(run_every=3)
+        def progress():
+            x = systematic.status(d)
+            if x.get("status") != "running":
+                st.rerun()
+            done, total = int(x.get("done", 0)), int(x.get("total", 0)) or 1
+            rate_n = done - int(x.get("done0", 0))
+            el = time.time() - float(x.get("run_started", time.time()))
+            eta = t("sy.eta", m=max(1, round((total - done) * el / rate_n / 60))) if rate_n > 3 and el > 5 else t("sy.eta_start")
+            txt = (t("sy.rebuilding", done=f"{done:,}", total=f"{total:,}", pct=f"{done / total:.0%}") if x.get("mode") == "rebuild"
+                   else t("sy.running", done=f"{done:,}", total=f"{total:,}", pct=f"{done / total:.0%}", n=f"{int(x.get('n_signals', 0)):,}"))
+            st.html(ui.loading_box(txt, eta))
+        progress()
+        if st.button(t("sy.stop"), key="sy_stop"):
+            systematic.stop(d)
+            st.rerun()
+        return s_
+
+    status_ = s_.get("status")
+    if status_ == "done":
+        if not (d / "uploaded").exists():              # salvati nello storage: dopo un riavvio si ricostruiscono
+            try:
+                STORE.write_bytes(SIG_FILE.format(key=key), systematic.signals_bytes(d), f"Systematic: segnali {setup_.get('name', '')}")
+                STORE.write_text(SIG_INFO.format(key=key), json.dumps({"archive": s_.get("archive", ""), "setup": setup_.get("name", ""),
+                                                                        "n": s_.get("n_signals", 0), "at": s_.get("finished")}),
+                                 "Systematic: segnali")
+                (d / "uploaded").write_text(s_.get("archive", ""))
+                sy_stored.clear()
+            except Exception as e:
+                st.caption(t("run.err", e=e))
+        meta_ = systematic.load_meta(d)
+        n_s = int((~meta_["ctrl"].astype(bool)).sum())
+        c1, c2 = st.columns([5, 1], vertical_alignment="center")
+        when = s_.get("finished") or s_.get("updated")
+        c1.caption("✅ " + t("sy.ready", n=f"{n_s:,}", s=f"{meta_.loc[~meta_['ctrl'].astype(bool), 'symbol'].nunique():,}",
+                                d=fmt_ts(pd.Timestamp(float(when), unit="s").isoformat() + "Z") if when else "–"))
+        arch_at = s_.get("archive") or info.get("archive")
+        if arch_at and stamp_h and arch_at != stamp_h:
+            c1.caption(t("sy.stale"))
+        if c2.button(t("sy.rescan"), key="sy_rescan", width="stretch", disabled=bool(others)):
+            sy_start(d, sy_job_cfg("scan", key, setup_))
+            (d / "uploaded").unlink(missing_ok=True)
+            st.rerun()
+        return s_
+
+    if others:
+        oth = systematic.read_state(others[0])
+        st.info(t("sy.other_job", name=oth.get("setup_name") or "…"))
+        if st.button(t("sy.stop_other"), key="sy_stop_other"):
+            systematic.stop(others[0])
+            st.rerun()
+    if status_ in ("stopped", "error", "too_many") and int(s_.get("n_signals", 0)):
+        if status_ == "too_many":
+            st.warning(t("sy.too_many", n=f"{systematic.MAX_SIGNALS:,}"))
+        else:
+            if status_ == "error":
+                st.error(t("sy.error", e=s_.get("error", "")))
+            st.info(t("sy.partial", done=f"{int(s_.get('done', 0)):,}", total=f"{int(s_.get('total', 0)):,}",
+                      n=f"{int(s_.get('n_signals', 0)):,}"))
+        b1, b2, _ = st.columns([2, 2, 4])
+        if status_ != "too_many" and b1.button(t("sy.resume"), type="primary", key="sy_resume", width="stretch",
+                                                disabled=bool(others)):
+            sy_start(d, {**sy_job_cfg(s_.get("mode", "scan"), key, setup_), "fresh": False})
+            st.rerun()
+        if b2.button(t("sy.rescan"), key="sy_rescan2", width="stretch", disabled=bool(others)):
+            sy_start(d, sy_job_cfg("scan", key, setup_))
+            st.rerun()
+        return s_
+    if status_ == "error":
+        st.error(t("sy.error", e=s_.get("error", "")))
+    st.caption(t("sy.scan_hint"))
+    if st.button(t("sy.scan_btn"), type="primary", key="sy_scan", disabled=bool(others)):
+        sy_start(d, sy_job_cfg("scan", key, setup_))
+        st.rerun()
+    return s_
+
+
+def sy_rules_form() -> None:
+    ss = st.session_state
+    st.html(ui.section(t("sy.s2")))
+    c1, c2, c3 = st.columns([1.2, 2.2, 1.2])
+    c1.segmented_control(t("sy.direction"), ["long", "short"], format_func=lambda x: t(f"sy.{x}"), key="sy_dir")
+    c2.selectbox(t("sy.entry"), ["open", "close", "stop"], format_func=lambda x: t(f"sy.e_{x}"), key="sy_entry")
+    if ss["sy_entry"] == "stop":
+        c3.number_input(t("sy.entry_valid"), 1, 20, step=1, key="sy_entry_valid")
+
+    def pair(col, kind, opts, label, vlabel):
+        a, b = col.columns([1.7, 1])
+        typ = a.selectbox(label, opts, format_func=lambda x: t("sy.none") if x == "none" else t(f"sy.{kind}_{x}"),
+                          key=f"sy_{kind if kind != 'tr' else 'trail'}_type")
+        if typ != "none":
+            name = kind if kind != "tr" else "trail"
+            step = 1.0 if (name == "sl" and typ == "low") else 0.5
+            b.number_input(vlabel(typ), min_value=0.1 if step != 1.0 else 1.0, max_value=500.0, step=step,
+                           key=f"sy_{name}_{typ}")
+
+    vl = lambda typ: {"pct": t("sy.v_pct"), "atr": t("sy.v_atr"), "low": t("sy.v_low"), "r": t("sy.v_r")}[typ]
+    c1, c2, c3 = st.columns(3)
+    pair(c1, "sl", ["none", "pct", "atr", "low"], t("sy.sl"), vl)
+    pair(c2, "tp", ["none", "pct", "r", "atr"], t("sy.tp"), vl)
+    pair(c3, "tr", ["none", "pct", "atr"], t("sy.trail"), vl)
+    c1, c2, c3 = st.columns(3)
+    a, b = c1.columns([1.7, 1])
+    a.selectbox(t("sy.time"), ["none", "d", "w"], format_func=lambda x: t(f"sy.t_{x}"), key="sy_time_unit")
+    if ss["sy_time_unit"] != "none":
+        b.number_input(t("sy.v_time"), 1, 250 if ss["sy_time_unit"] == "d" else 52, step=1, key=f"sy_time_{ss['sy_time_unit']}")
+    c2.number_input(t("sy.cost"), 0.0, 5.0, step=0.05, format="%.2f", key="sy_cost", help=t("sy.cost_help"))
+    c3.checkbox(t("sy.one"), key="sy_one", help=t("sy.one_help"))
+    if ss["sy_tp_type"] == "r" and ss["sy_sl_type"] == "none":
+        st.caption("⚠️ " + t("sy.tp_r") + ": " + t("sy.sl") + " = " + t("sy.none"))
+    st.caption(t("sy.horizon_note"))
+
+
+def sy_sample_form() -> dict:
+    ss = st.session_state
+    st.html(ui.section(t("sy.s3")))
+    c1, c2, c3, c4, c5 = st.columns([1.2, 1.2, 2, 1.2, 1.2], vertical_alignment="bottom")
+    lo, hi = pd.Timestamp("1999-01-01").date(), pd.Timestamp.today().date()
+    c1.date_input(t("sy.from"), min_value=lo, max_value=hi, key="sy_from", format="YYYY-MM-DD")
+    c2.date_input(t("sy.to"), min_value=lo, max_value=hi, key="sy_to", format="YYYY-MM-DD")
+    c3.segmented_control(t("sy.mode"), ["all", "random"], format_func=lambda x: t(f"sy.m_{x}"), key="sy_mode")
+    if ss["sy_mode"] == "random":
+        c4.number_input(t("sy.n"), 10, 20_000, step=10, key="sy_n")
+        if c5.button("🎲 " + t("sy.redraw"), key="sy_redraw", width="stretch"):
+            ss["sy_seed"] = int(ss.get("sy_seed", 0)) + 1
+    return {"from": sy_day(ss["sy_from"]), "to": sy_day(ss["sy_to"]), "mode": ss["sy_mode"] or "all",
+            "n": int(ss["sy_n"]), "seed": int(ss.get("sy_seed", 0))}
+
+
+def sy_port_form() -> dict:
+    ss = st.session_state
+    st.html(ui.section(t("sy.s4")))
+    c1, c2, c3 = st.columns(3)
+    c1.number_input(t("sy.capital"), 1_000, 100_000_000, step=1_000, key="sy_capital")
+    c2.number_input(t("sy.maxpos"), 1, 100, step=1, key="sy_maxpos")
+    c3.number_input(t("sy.size"), 1.0, 100.0, step=1.0, key="sy_size")
+    st.caption(t("sy.port_help"))
+    lev = ss["sy_size"] / 100 * ss["sy_maxpos"]
+    if lev > 1.0001:
+        st.caption("⚠️ " + t("sy.leverage", x=lev))
+    return {"capital": float(ss["sy_capital"]), "max_pos": int(ss["sy_maxpos"]), "size": float(ss["sy_size"]) / 100}
+
+
+def sy_kpis(b: dict) -> None:
+    s_, p_ = b["stats"], b["port"]
+    kp_html([(t("sy.k_trades"), f"{s_['n']:,}", ""), (t("sy.k_win"), _pct(s_["win"], 1, False), ""),
+             (t("sy.k_mean"), _pct(s_["mean"], 2), _cls(s_["mean"])), (t("sy.k_median"), _pct(s_["median"], 2), _cls(s_["median"])),
+             (t("sy.k_pf"), _num(s_["pf"]), _cls(s_["pf"] - 1 if np.isfinite(s_["pf"]) else 1)),
+             (t("sy.k_r"), _num(s_["mean_r"], "{:+.2f}"), _cls(s_["mean_r"]))])
+    kp_html([(t("sy.k_avg_win"), _pct(s_["avg_win"]), "pos"), (t("sy.k_avg_loss"), _pct(s_["avg_loss"]), "neg"),
+             (t("sy.k_payoff"), _num(s_["payoff"]), ""), (t("sy.k_days"), _num(s_["bars"], "{:.0f}"), ""),
+             (t("sy.k_best"), _pct(s_["best"]), "pos"), (t("sy.k_worst"), _pct(s_["worst"]), "neg")])
+    kp_html([(t("sy.k_final"), f"${p_['final']:,.0f}", _cls(p_["ret"])), (t("sy.k_cagr"), _pct(p_["cagr"]), _cls(p_["cagr"])),
+             (t("sy.k_dd"), _pct(p_["dd"]), "neg" if p_["dd"] < 0 else ""), (t("sy.k_taken"), f"{p_['taken']:,}", ""),
+             (t("sy.k_streak"), f"{s_['streak']}", ""), (t("sy.k_t"), _num(s_["tstat"]), "")])
+    c = b["ctrl_stats"]
+    if c.get("n", 0) >= 20:
+        st.markdown(t("sy.edge", m=_pct(c["mean"], 2), w=_pct(c["win"], 1, False), e=_pct(s_["mean"] - c["mean"], 2),
+                      ew=f"{(s_['win'] - c['win']) * 100:+.1f} pp"))
+    if s_["n"] > 1:
+        st.caption(t("sy.signif", lo=_pct(s_["ci_lo"], 2), hi=_pct(s_["ci_hi"], 2), t=_num(s_["tstat"]),
+                     verdict=t("sy.sig_yes") if abs(s_["tstat"]) >= 2 else t("sy.sig_no")))
+    if s_["n"] < 30:
+        st.caption("⚠️ " + t("sy.few"))
+
+
+def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name: str) -> None:
+    import altair as alt
+    tr = b["trades"]
+    closed = tr[tr["reason"].isin(systematic.CLOSED)]
+    s_ = b["stats"]
+    tabs = st.tabs([t("sy.t_dist"), t("sy.t_equity"), t("sy.t_drift"), t("sy.t_years"), t("sy.t_exits"), t("sy.t_opt"), t("sy.t_trades")])
+    with tabs[0]:
+        r = closed["ret"].to_numpy()
+        lo, hi = np.percentile(r, 1), np.percentile(r, 99)
+        df = pd.DataFrame({"ret": np.clip(r, lo, hi) * 100, "win": np.where(r > 0, "win", "loss")})
+        hist = alt.Chart(df).mark_bar(opacity=.9).encode(
+            x=alt.X("ret:Q", bin=alt.Bin(maxbins=60), title=t("sy.ax_ret")),
+            y=alt.Y("count():Q", title=t("sy.ax_n"), stack=True),
+            color=alt.Color("win:N", scale=alt.Scale(domain=["win", "loss"], range=["#22c55e", "#ef4444"]), legend=None))
+        lines = pd.DataFrame({"x": [s_["mean"] * 100, s_["median"] * 100], "lab": [t("sy.mean_lbl"), t("sy.median_lbl")],
+                              "c": ["#2dd4bf", "#e2e8f0"]})
+        rl = alt.Chart(lines).mark_rule(strokeWidth=2, strokeDash=[5, 3]).encode(x="x:Q", color=alt.Color("c:N", scale=None))
+        tx = alt.Chart(lines).mark_text(align="left", dx=4, dy=-6, fontSize=11, fontWeight="bold").encode(
+            x="x:Q", y=alt.value(8), text=alt.Text("lab:N"), color=alt.Color("c:N", scale=None))
+        _show(hist + rl + tx, 280)
+        st.caption(t("sy.pctiles", p5=_pct(s_["p5"]), p25=_pct(s_["p25"]), p50=_pct(s_["median"]), p75=_pct(s_["p75"]),
+                     p95=_pct(s_["p95"])))
+    with tabs[1]:
+        p_ = b["port"]
+        cv = p_["curve"]
+        if len(cv) > 1:
+            base = alt.Chart(cv).encode(x=alt.X("date:T", title=None))
+            lo_, hi_ = float(cv["equity"].min()), float(cv["equity"].max())
+            log_ = hi_ / max(lo_, 1) > 4                     # scala logaritmica solo se il capitale si moltiplica
+            sc = (alt.Scale(type="log", domain=[lo_ * 0.95, hi_ * 1.05], nice=False) if log_
+                  else alt.Scale(domain=[lo_ - (hi_ - lo_) * 0.08, hi_ + (hi_ - lo_) * 0.08], zero=False, nice=False))
+            eq = base.mark_line(color="#14b8a6", strokeWidth=2).encode(
+                y=alt.Y("equity:Q", title=t("sy.ax_equity"), scale=sc, axis=alt.Axis(format="$,.0f")),
+                tooltip=[alt.Tooltip("date:T"), alt.Tooltip("equity:Q", format="$,.0f")])
+            _show(eq, 260)
+            dd = base.mark_area(color="#ef4444", opacity=.45).encode(y=alt.Y("dd:Q", title=t("sy.ax_dd"), axis=alt.Axis(format="%")))
+            _show(dd, 110)
+            st.caption(t("sy.equity_cap", c=f"${float(st.session_state['sy_capital']):,.0f}", f=f"${p_['final']:,.0f}",
+                         r=_pct(p_["ret"], 0), y=f"{p_['years']:.1f}", g=_pct(p_["cagr"]), d=_pct(p_["dd"]),
+                         k=f"{p_['taken']:,}", s=f"{p_['skipped']:,}"))
+    with tabs[2]:
+        dr, cdr = b["drift"], b["ctrl_drift"]
+        if dr is not None:
+            band = alt.Chart(dr).mark_area(color="#14b8a6", opacity=.15).encode(
+                x=alt.X("bar:Q", title=t("sy.ax_bars")), y=alt.Y("p25:Q", title=t("sy.ax_move"), axis=alt.Axis(format="%")), y2="p75:Q")
+            mean = alt.Chart(dr).mark_line(color="#2dd4bf", strokeWidth=2.5).encode(x="bar:Q", y="mean:Q")
+            med = alt.Chart(dr).mark_line(color="#e2e8f0", strokeDash=[5, 3]).encode(x="bar:Q", y="median:Q")
+            layers = band + mean + med
+            if cdr is not None:
+                layers += alt.Chart(cdr).mark_line(color="#94a3b8", strokeWidth=1.5).encode(x="bar:Q", y="mean:Q")
+            zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="#e2e8f0", opacity=.4).encode(y="y:Q")
+            _show(layers + zero, 300)
+            st.caption(t("sy.drift_cap"))
+    with tabs[3]:
+        yr = b["years"]
+        if len(yr):
+            yr = yr.assign(mean_pct=yr["mean"] * 100, sign=np.where(yr["mean"] >= 0, "p", "n"),
+                           lab_y=np.maximum(yr["mean"] * 100, 0))
+            bars = alt.Chart(yr).mark_bar().encode(
+                x=alt.X("year:O", title=t("sy.ax_year")), y=alt.Y("mean_pct:Q", title=t("sy.ax_avg") + " (%)"),
+                color=alt.Color("sign:N", scale=alt.Scale(domain=["p", "n"], range=["#22c55e", "#ef4444"]), legend=None),
+                tooltip=[alt.Tooltip("year:O"), alt.Tooltip("n:Q", title=t("sy.k_trades")),
+                         alt.Tooltip("mean:Q", format="+.2%", title=t("sy.k_mean")), alt.Tooltip("win:Q", format=".0%", title=t("sy.k_win"))])
+            txt = alt.Chart(yr).mark_text(dy=-6, fontSize=10, color="#94a3b8").encode(x="year:O", y=alt.Y("lab_y:Q"), text="n:Q")
+            _show(bars + txt, 260)
+            st.dataframe(yr[["year", "n", "mean", "win", "sum"]].rename(columns={
+                "year": t("sy.ax_year"), "n": t("sy.k_trades"), "mean": t("sy.k_mean"), "win": t("sy.k_win"), "sum": "Σ"}),
+                hide_index=True, width="stretch", column_config={
+                    t("sy.k_mean"): st.column_config.NumberColumn(format="percent"),
+                    t("sy.k_win"): st.column_config.NumberColumn(format="percent"),
+                    "Σ": st.column_config.NumberColumn(format="percent")})
+    with tabs[4]:
+        c1, c2 = st.columns([1, 2])
+        rs_ = pd.DataFrame([{"r": t(f"sy.r_{k}"), "v": v} for k, v in s_["reasons"].items()])
+        if len(rs_):
+            with c1:
+                st.caption(t("sy.reasons"))
+                _show(alt.Chart(rs_).mark_bar(color="#14b8a6").encode(
+                    y=alt.Y("r:N", title=None, sort="-x"), x=alt.X("v:Q", title=None, axis=alt.Axis(format="%")),
+                    tooltip=[alt.Tooltip("v:Q", format=".1%")]), 200)
+        smp = closed.sample(n=min(2500, len(closed)), random_state=1)
+        sc = pd.DataFrame({"mae": smp["mae"] * 100, "ret": smp["ret"] * 100, "win": np.where(smp["ret"] > 0, "win", "loss")})
+        with c2:
+            _show(alt.Chart(sc).mark_circle(size=14, opacity=.5).encode(
+                x=alt.X("mae:Q", title=t("sy.ax_mae")), y=alt.Y("ret:Q", title=t("sy.ax_ret")),
+                color=alt.Color("win:N", scale=alt.Scale(domain=["win", "loss"], range=["#22c55e", "#ef4444"]), legend=None)), 260)
+        wins, losses = closed[closed["ret"] > 0], closed[closed["ret"] <= 0]
+        if len(wins) >= 10:
+            st.markdown(t("sy.mae_win", x=_pct(-np.percentile(wins["mae"], 10), 1, False)))
+        if len(losses) >= 10:
+            st.markdown(t("sy.mfe_loss", x=_pct(float(np.median(losses["mfe"])), 1, False)))
+    with tabs[5]:
+        st.caption(t("sy.opt_cap"))
+        c1, c2, c3 = st.columns([1, 1, 1], vertical_alignment="bottom")
+        tp_mode = c1.segmented_control(t("sy.opt_tp"), ["pct", "r"], format_func=lambda x: "%" if x == "pct" else "R",
+                                       key="sy_opt_tp", default="pct") or "pct"
+        metric = c2.segmented_control(t("sy.opt_metric"), ["mean", "pf", "win"], key="sy_opt_metric", default="mean",
+                                      format_func=lambda x: {"mean": t("sy.k_mean"), "pf": t("sy.k_pf"), "win": t("sy.k_win")}[x]) or "mean"
+        sls = (0.0, 0.03, 0.05, 0.08, 0.10, 0.15, 0.20)
+        tps = (0.0, 0.05, 0.10, 0.15, 0.20, 0.30, 0.50) if tp_mode == "pct" else (0.0, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
+        okey = json.dumps([ver, rules, sample, tp_mode], sort_keys=True, default=str)
+        if c3.button(t("sy.opt_run"), key="sy_opt_btn", type="primary", width="stretch"):
+            st.session_state["sy_opt_key"] = okey
+        if st.session_state.get("sy_opt_key") == okey:
+            with st.spinner(""):
+                g = sy_optimize(str(d), ver, json.dumps(rules, sort_keys=True), json.dumps(sample, sort_keys=True), sls, tps, tp_mode)
+            fmt_tp = (lambda v: t("sy.opt_none") if v == 0 else (f"{v:.0%}" if tp_mode == "pct" else f"{v:g}R"))
+            g = g.assign(sl_l=[t("sy.opt_none") if v == 0 else f"{v:.0%}" for v in g["sl"]], tp_l=[fmt_tp(v) for v in g["tp"]])
+            g["val"] = g[metric].replace([np.inf], np.nan)
+            g["lab"] = [("–" if not np.isfinite(v) else (f"{v:+.1%}" if metric == "mean" else f"{v:.0%}" if metric == "win" else f"{v:.2f}"))
+                        for v in g["val"]]
+            mid = 0.0 if metric == "mean" else (1.0 if metric == "pf" else 0.5)
+            heat = alt.Chart(g).mark_rect().encode(
+                x=alt.X("tp_l:N", title=t("sy.opt_tp_ax"), sort=[fmt_tp(v) for v in tps]),
+                y=alt.Y("sl_l:N", title=t("sy.opt_sl_ax"), sort=[t("sy.opt_none") if v == 0 else f"{v:.0%}" for v in sls]),
+                color=alt.Color("val:Q", scale=alt.Scale(scheme="redyellowgreen", domainMid=mid), legend=None),
+                tooltip=[alt.Tooltip("n:Q", title=t("sy.k_trades")), alt.Tooltip("mean:Q", format="+.2%", title=t("sy.k_mean")),
+                         alt.Tooltip("win:Q", format=".1%", title=t("sy.k_win")), alt.Tooltip("pf:Q", format=".2f", title=t("sy.k_pf"))])
+            txt = alt.Chart(g).mark_text(fontSize=11, color="#0b1120", fontWeight="bold").encode(
+                x=alt.X("tp_l:N", sort=[fmt_tp(v) for v in tps]),
+                y=alt.Y("sl_l:N", sort=[t("sy.opt_none") if v == 0 else f"{v:.0%}" for v in sls]), text="lab:N")
+            _show(heat + txt, 330)
+    with tabs[6]:
+        sy_trades(tr, setup_name)
+
+
+def sy_trades(tr: pd.DataFrame, setup_name: str) -> None:
+    v = tr.sort_values("entry_day", ascending=False).head(5000)
+    df = pd.DataFrame({
+        "Ticker": v["symbol"], t("sy.c_signal"): [sy_iso(x) for x in v["sig_day"]],
+        t("sy.c_entry_date"): [sy_iso(x) for x in v["entry_day"]], t("sy.c_entry"): v["entry_px"],
+        t("sy.c_exit_date"): [sy_iso(x) for x in v["exit_day"]], t("sy.c_exit"): v["exit_px"],
+        t("sy.c_reason"): [t(f"sy.r_{systematic.REASONS[int(x)]}") for x in v["reason"]],
+        t("sy.c_ret"): v["ret"] * 100, "R": v["r"], t("sy.c_days"): v["bars"],
+        "MFE %": v["mfe"] * 100, "MAE %": v["mae"] * 100})
+    cc = {t("sy.c_entry"): st.column_config.NumberColumn(format="%.2f"), t("sy.c_exit"): st.column_config.NumberColumn(format="%.2f"),
+          t("sy.c_ret"): st.column_config.NumberColumn(format="%+.2f"), "R": st.column_config.NumberColumn(format="%+.2f"),
+          "MFE %": st.column_config.NumberColumn(format="%.1f"), "MAE %": st.column_config.NumberColumn(format="%.1f")}
+    i = pick_row(df, "sy_tbl_trades", cc)
+    c1, c2 = st.columns([4, 1], vertical_alignment="center")
+    c1.caption(t("sy.trades_hint"))
+    c2.download_button(t("sy.csv"), df.to_csv(index=False).encode(), file_name="trades.csv", mime="text/csv",
+                       key="sy_csv", width="stretch")
+    if i is None:
+        return
+    row = v.iloc[i]
+    sym = row["symbol"]
+    daily = arch.load(sym) if arch is not None else None
+    if daily is None or daily.empty:
+        st.warning(t("sy.no_chart"))
+        return
+    days_ = daily.index.values.astype("datetime64[D]").astype(np.int64)
+    end = min(len(daily), int(np.searchsorted(days_, int(row["exit_day"]))) + 60)
+    start = max(0, int(np.searchsorted(days_, int(row["entry_day"]))) - 180)    # il grafico si apre sul trade
+    win = daily.iloc[start:end]
+    ms = lambda dd: int(pd.Timestamp(int(dd), unit="D").value // 1_000_000)
+    long_ = (st.session_state["sy_dir"] or "long") == "long"
+    drw = []
+    for val, color in ((row["stop0_px"], "#ef4444"), (row["tp0_px"], "#22c55e"), (row["entry_px"], "#e2e8f0")):
+        if val is not None and np.isfinite(val):
+            drw.append({"name": "segment", "points": [{"timestamp": ms(row["entry_day"]), "value": float(val)},
+                                                      {"timestamp": ms(max(row["exit_day"], row["entry_day"] + 1)), "value": float(val)}],
+                        "extendData": None, "styles": {"line": {"color": color, "size": 1.4, "style": "dashed", "dashedValue": [6, 4]}}})
+    for dd, val, text, color in ((row["entry_day"], row["entry_px"], ("Long " if long_ else "Short ") + f"{row['entry_px']:.2f}",
+                                  "#22c55e" if long_ else "#ef4444"),
+                                 (row["exit_day"], row["exit_px"], f"{t('sy.r_' + systematic.REASONS[int(row['reason'])])} {row['ret']:+.1%}",
+                                  "#4ade80" if row["ret"] >= 0 else "#f87171")):
+        drw.append({"name": "simpleAnnotation", "points": [{"timestamp": ms(dd), "value": float(val)}], "extendData": text,
+                    "styles": {"line": {"color": color}, "polygon": {"color": color},
+                               "text": {"color": "#0b1120", "backgroundColor": color, "borderColor": color, "size": 11, "weight": 700}}})
+    st.html(ui.section(t("sy.trade_title", sym=sym, side=t("sy.long") if long_ else t("sy.short"), a=sy_date(row["entry_day"]),
+                         b=sy_date(row["exit_day"]), r=_pct(row["ret"]))))
+    note = f"Systematic · {setup_name} · {sym} {sy_date(row['entry_day'])} → {sy_date(row['exit_day'])} · {row['ret']:+.1%}"
+    tf_key = "tf_sy_chart"
+    ev = chart_widget.drawing_chart(win, sym, timeframe=st.session_state.get(tf_key, "D"), drawings=drw, note=note,
+                                    key="sy_chart", prefs=chart_prefs(), status=st.session_state.get("_save_status"),
+                                    subtitle=symbol_name(sym))
+    if ev and ev.get("action") == "save_drawings":      # qui i disegni sono il trade: vanno in Grafici salvati
+        ev = {**ev, "action": "save_gallery"}
+    if ev and ev.get("action") in ("save_gallery", "prefs", "watch", "tf"):
+        handle_chart_event(ev, setup_name, key="sy_chart", name=symbol_name(sym))
+
+
+def sy_systems(setups_list: list[dict]) -> None:
+    """I sistemi salvati: un clic per caricarli (setup, regole, campione, portafoglio) o eliminarli."""
+    items = load_systems()
+    if not items:
+        return
+    with st.expander(t("sy.my_systems", n=len(items)), expanded=False):
+        df = pd.DataFrame([{t("sy.c_name"): x["name"], t("sy.c_setup"): x["setup"], t("sy.k_trades"): x.get("kpi", {}).get("n"),
+                            t("sy.k_win"): x.get("kpi", {}).get("win"), t("sy.k_mean"): x.get("kpi", {}).get("mean"),
+                            t("sy.k_pf"): x.get("kpi", {}).get("pf"), t("sy.k_cagr"): x.get("kpi", {}).get("cagr"),
+                            t("sy.k_dd"): x.get("kpi", {}).get("dd"), t("sy.c_saved"): str(x.get("created", ""))[:10]} for x in items])
+        pct = st.column_config.NumberColumn(format="percent")
+        i = pick_row(df, "sy_tbl_systems", {t("sy.k_win"): pct, t("sy.k_mean"): pct, t("sy.k_cagr"): pct, t("sy.k_dd"): pct,
+                                            t("sy.k_pf"): st.column_config.NumberColumn(format="%.2f")})
+        st.caption(t("sy.pick_system"))
+        if i is not None:
+            x = items[i]
+            b1, b2, _ = st.columns([1, 1, 4])
+            if b1.button(t("sy.load"), key="sy_load_btn", type="primary", width="stretch"):
+                if x["setup"] not in [s_["name"] for s_ in setups_list]:
+                    st.warning(t("sy.missing_setup", s=x["setup"]))
+                else:
+                    st.session_state["sy_pending"] = x
+                    st.rerun()
+            if b2.button(t("sy.delete"), key="sy_del_btn", width="stretch"):
+                save_systems([y for y in items if y.get("id") != x.get("id")], f"Systematic: elimina {x['name']}")
+                st.rerun()
+
+
+def sy_save(setup_name: str, b: dict) -> None:
+    ss = st.session_state
+    st.html(ui.section(t("sy.save_title")))
+    c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
+    name = c1.text_input(t("sy.save_name"), key="sy_save_name", placeholder=f"{setup_name} · {ss['sy_dir'] or 'long'}")
+    if c2.button(t("sy.save_btn"), key="sy_save_btn", type="primary", width="stretch"):
+        name = name.strip() or f"{setup_name} · {ss['sy_dir'] or 'long'}"
+        s_, p_ = b["stats"], b["port"]
+        item = {"id": f"{int(time.time() * 1000):x}", "name": name, "setup": setup_name, "created": pd.Timestamp.now().isoformat(),
+                "ui": {k: ss.get(k) for k in SY_KEYS}, "from": str(ss["sy_from"]), "to": str(ss["sy_to"]), "seed": ss.get("sy_seed", 0),
+                "kpi": {"n": s_.get("n"), "win": s_.get("win"), "mean": s_.get("mean"),
+                        "pf": s_.get("pf") if np.isfinite(s_.get("pf", np.nan)) else None,
+                        "cagr": p_.get("cagr"), "dd": p_.get("dd")}}
+        items = [y for y in load_systems() if y.get("name") != name] + [item]
+        save_systems(items, f"Systematic: salva {name}")
+        st.toast(t("sy.saved_ok", n=name))
+
+
+with tab_sys:
+    st.html(ui.section(t("sy.section")))
+    st.caption(t("sy.cap"))
+    if arch is None or not arch.available():
+        st.info(t("tr.no_archive"))
+    else:
+        sy_init()
+        pend = st.session_state.pop("sy_pending", None)       # sistema salvato da caricare (prima dei widget)
+        if pend:
+            for k, v in (pend.get("ui") or {}).items():
+                if v is not None:
+                    st.session_state[k] = v
+            st.session_state["sy_setup"] = pend["setup"]
+            st.session_state["sy_from"] = pd.Timestamp(pend["from"]).date()
+            st.session_state["sy_to"] = pd.Timestamp(pend["to"]).date()
+            st.session_state["sy_seed"] = pend.get("seed", 0)
+            st.toast(t("sy.loaded", n=pend["name"]))
+        sy_systems(setups_now)
+        st.html(ui.section(t("sy.s1")))
+        if st.session_state.get("sy_setup") not in names:
+            st.session_state["sy_setup"] = OPEN
+        sy_name = st.selectbox(t("sy.setup"), names, key="sy_setup")
+        sy_setup = setups_by_name[sy_name]
+        st.caption(t(f"sy.freq_{systematic.eval_freq(sy_setup)}") + " " + t("sy.bias"))
+        sy_key = systematic.setup_key(sy_setup)
+        sy_d = systematic.job_dir(SYS_DIR, sy_key)
+        sy_state = sy_signal_box(sy_d, sy_key, sy_setup)
+        sy_rules_form()
+        sample = sy_sample_form()
+        port = sy_port_form()
+        have = int(sy_state.get("n_signals", 0)) > 0 and any(sy_d.glob("s[0-9][0-9]_meta.parquet"))
+        if have:
+            rules = sy_rules()
+            ver = f"{sy_state.get('status')}-{len(sy_state.get('shards_done', []))}-{sy_state.get('n_signals')}"
+            if sy_state.get("status") == "running":
+                ver = f"{ver}-{len(list(sy_d.glob('s[0-9][0-9]_meta.parquet')))}"
+            st.html(ui.section(t("sy.results")))
+            with st.spinner(""):
+                bt = sy_backtest(str(sy_d), ver, json.dumps(rules, sort_keys=True), json.dumps(sample, sort_keys=True),
+                                 json.dumps(port, sort_keys=True), bool(st.session_state["sy_one"]))
+            if bt["stats"].get("n", 0) == 0:
+                st.info(t("sy.no_signals"))
+            else:
+                trd = bt["trades"]
+                extra = [t("sy.summary", n=f"{bt['stats']['n']:,}", s=f"{bt['n_symbols']:,}",
+                           a=sy_date(trd["entry_day"].min()), b=sy_date(trd["exit_day"].max()))]
+                if bt["dropped"]:
+                    extra.append(t("sy.summary_extra", d=f"{bt['dropped']:,}"))
+                if bt["n_noentry"]:
+                    extra.append(t("sy.summary_noentry", n=f"{bt['n_noentry']:,}"))
+                if bt["stats"].get("n_open"):
+                    extra.append(t("sy.summary_open", n=bt["stats"]["n_open"]))
+                st.caption(" · ".join(extra))
+                if sy_state.get("status") != "done":
+                    st.caption("⚠️ " + t("sy.partial", done=f"{int(sy_state.get('done', 0)):,}",
+                                          total=f"{int(sy_state.get('total', 0)):,}", n=f"{int(sy_state.get('n_signals', 0)):,}"))
+                sy_kpis(bt)
+                sy_charts(bt, sy_d, ver, rules, sample, sy_name)
+                sy_save(sy_name, bt)
 
 
 # --------------------------------------------------------------------------- #

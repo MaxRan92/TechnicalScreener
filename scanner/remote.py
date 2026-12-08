@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import os
 from pathlib import Path
 
 import requests
@@ -67,7 +68,7 @@ def download_asset(repo: str, token: str, tag: str, name: str, dest: Path, info:
         return True
     with requests.get(info[name]["url"], headers=_h(token, "application/octet-stream"), stream=True, timeout=300) as r:
         r.raise_for_status()
-        tmp = dest / (name + ".part")
+        tmp = dest / f"{name}.{os.getpid()}.part"      # un file temporaneo per processo
         with open(tmp, "wb") as fh:
             for chunk in r.iter_content(1 << 20):
                 fh.write(chunk)

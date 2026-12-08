@@ -184,3 +184,20 @@ class Archive:
         df = g[g["symbol"] == symbol].drop(columns="symbol").set_index("date").sort_index()
         df.index = pd.DatetimeIndex(df.index)
         return df.astype("float64")
+
+    def shard_symbols(self) -> dict[int, list[str]]:
+        """Titoli di ogni gruppo (file) dell'archivio."""
+        idx = self.index()
+        return {int(k): sorted(g["symbol"].tolist()) for k, g in idx.groupby("shard")}
+
+    def iter_shard(self, i: int):
+        """Tutti i titoli di un gruppo, letto una volta sola: (simbolo, prezzi giornalieri)."""
+        p = self._path(shard_name(i))
+        if p is None:
+            return
+        g = pd.read_parquet(p)
+        for sym, d in g.groupby("symbol", sort=True):
+            df = d.drop(columns="symbol").set_index("date").sort_index()
+            df.index = pd.DatetimeIndex(df.index)
+            yield str(sym), df.astype("float64")
+

@@ -223,3 +223,28 @@ the new ones), the recipients and the time: right after the US close (sent by "A
 Italian-time hour (sent by the **Alert a orario** workflow, which runs every hour on weekdays and stops within a few
 seconds when no alert is due; it uses the latest prices of the "prices" release). Each alert is sent once per session
 (log in alerts/sent.json on the userdata branch). The old single-alert settings are converted automatically.
+
+## Systematic (backtest of a trading system)
+
+Tab **Systematic**, next to Leaderboard. Pick a setup, define the rules, read the statistics.
+
+1. **Historical signals.** The setup is evaluated on every stock of the history archive (since 1999), every day
+   (every week for weekly setups), exactly as the scanner would have done that evening: the signal is the session
+   when the setup switches on. A vectorized prefilter skips the sessions where the setup cannot be true and the exact
+   evaluation runs only on the candidates (test: `tests/test_systematic.py`, same signals as the full evaluation).
+   The search runs in a separate process (`python -m scanner.systematic <folder>`), one group of stocks at a time in
+   random order: partial results are already a random sample, the app stays usable, it can be stopped and resumed.
+   Results in `data_cache/systematic/<setup key>/`; the signal list is also saved in the user storage
+   (`systematic/signals/`), so after a reboot of the online app the price paths are rebuilt in a few minutes.
+2. **Rules.** Long or short; entry at the next open, at the signal close or on the break of the signal bar (stop order
+   valid N days); stop loss (% / ATR / beyond the N-day low), take profit (% / R multiple / ATR), trailing stop
+   (% / ATR), time exit (days or weeks), costs per side, one position per stock. Intrabar path O→L→H→C (up bar) or
+   O→H→L→C (down bar); gaps beyond stop or target fill at the open. Max holding period: one year.
+3. **Sample.** Date range; all signals or N random signals (new draw on request).
+4. **Results.** KPIs (win rate, average and median return, profit factor, R, payoff, best/worst, losing streak,
+   t-stat and 95% confidence interval), comparison with random entries under the same rules, return distribution,
+   portfolio equity curve with drawdown (max positions, size per trade, compounding), average price path after the
+   signal (event study), returns by year, exit reasons and MAE/MFE, stop × target optimizer (heatmap), trade list
+   with chart and CSV. Systems can be saved and reloaded (`systematic/systems.json`).
+
+Limits: the archive holds the stocks listed today (survivorship bias); market cap filters are ignored (no history).

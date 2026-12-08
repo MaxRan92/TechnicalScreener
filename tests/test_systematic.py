@@ -1,0 +1,121 @@
+"""Simulatore della scheda Systematic: casi costruiti a mano con il risultato atteso."""
+import numpy as np
+import pandas as pd
+
+from scanner import systematic as sy
+
+S = sy.PRE
+
+
+def make(bars: list[tuple], pre_close: float = 1.0) -> tuple[np.ndarray, np.ndarray]:
+    """Un percorso: barre prima del segnale piatte a 1, il segnale chiude a 1, poi le barre date (O,H,L,C)."""
+    p = np.full((1, sy.T, 4), np.nan, np.float32)
+    p[0, :S + 1] = [pre_close, pre_close * 1.01, pre_close * 0.99, pre_close]
+    p[0, S] = [1.0, 1.01, 0.99, 1.0]
+    for j, b in enumerate(bars[:sy.POST]):
+        p[0, S + 1 + j] = b
+    days = np.full((1, sy.T), -1, np.int32)
+    ok = np.isfinite(p[0, :, 3])
+    days[0, ok] = 10_000 + np.arange(ok.sum())
+    return p, days
+
+
+def run(bars, **rules):
+    p, d = make(bars)
+    base = {"direction": "long", "entry": "open", "cost": 0.0}
+    return sy.simulate(p, d, {**base, **rules}).iloc[0]
+
+
+FLAT = [(1.0, 1.01, 0.99, 1.0)] * 300
+
+
+def test_stop_and_target():
+    r = run([(1.0, 1.02, 0.94, 0.97)] + FLAT, sl_type="pct", sl=0.05)
+    assert sy.REASONS[int(r.reason)] == "SL" and abs(r.exit - 0.95) < 1e-9 and abs(r.ret + 0.05) < 1e-9
+    assert abs(r.r + 1) < 1e-9
+    r = run([(1.0, 1.12, 0.99, 1.1)] + FLAT, sl_type="pct", sl=0.05, tp_type="r", tp=2)
+    assert sy.REASONS[int(r.reason)] == "TP" and abs(r.ret - 0.10) < 1e-9 and abs(r.r - 2) < 1e-9
+
+
+def test_gap_fills_at_open():
+    r = run([(1.0, 1.0, 1.0, 1.0), (0.90, 0.92, 0.88, 0.91)] + FLAT, sl_type="pct", sl=0.05)
+    assert sy.REASONS[int(r.reason)] == "SL" and abs(r.exit - 0.90) < 1e-6
+
+
+def test_ambiguous_bar_order():
+    up = (1.0, 1.12, 0.94, 1.05)        # rialzista: prima il minimo → stop
+    down = (1.0, 1.12, 0.94, 0.96)      # ribassista: prima il massimo → target
+    kw = dict(sl_type="pct", sl=0.05, tp_type="pct", tp=0.10)
+    assert sy.REASONS[int(run([up] + FLAT, **kw).reason)] == "SL"
+    assert sy.REASONS[int(run([down] + FLAT, **kw).reason)] == "TP"
+
+
+def test_time_exit_and_horizon():
+    bars = [(1.0 + 0.01 * i, 1.01 + 0.01 * i, 0.99 + 0.01 * i, 1.0 + 0.01 * i) for i in range(300)]
+    r = run(bars, time_unit="d", time=5)
+    assert sy.REASONS[int(r.reason)] == "Time" and r.bars == 5 and abs(r.exit - 1.04) < 1e-6
+    r = run(bars, time_unit="w", time=2)
+    assert r.bars == 10
+    r = run(bars)
+    assert sy.REASONS[int(r.reason)] == "Horizon" and r.exit_t == sy.T - 1
+
+
+def test_trailing_stop():
+    bars = [(1.0, 1.1, 0.99, 1.08), (1.08, 1.2, 1.07, 1.18), (1.18, 1.19, 1.05, 1.06)] + FLAT
+    r = run(bars, trail_type="pct", trail=0.10)      # massimo 1.20 → trailing a 1.08
+    assert sy.REASONS[int(r.reason)] == "Trail" and abs(r.exit - 1.08) < 1e-6
+
+
+def test_short_mirror():
+    r = run([(1.0, 1.06, 0.99, 1.05)] + FLAT, direction="short", sl_type="pct", sl=0.05)
+    assert sy.REASONS[int(r.reason)] == "SL" and abs(r.ret + 0.05) < 1e-9
+    r = run([(1.0, 1.0, 0.89, 0.9)] + FLAT, direction="short", tp_type="pct", tp=0.10)
+    assert sy.REASONS[int(r.reason)] == "TP" and abs(r.ret - 0.10) < 1e-9
+
+
+def test_stop_entry_and_costs():
+    # rottura del massimo del segnale (1.01) alla seconda barra
+    r = run([(1.0, 1.005, 0.99, 1.0), (1.0, 1.03, 0.995, 1.02)] + FLAT, entry="stop", entry_valid=3,
+            time_unit="d", time=1, cost=0.001)
+    assert abs(r.entry - 1.01) < 1e-6 and r.entry_t == S + 2
+    assert abs(r.ret - (1.02 / 1.01 - 1 - 0.002)) < 1e-6
+    r = run([(1.0, 1.005, 0.99, 1.0)] * 3 + FLAT, entry="stop", entry_valid=3)
+    assert sy.REASONS[int(r.reason)] == "NoEntry"
+
+
+def test_open_trade_at_end_of_data():
+    r = run([(1.0, 1.01, 0.99, 1.02)] * 5)
+    assert sy.REASONS[int(r.reason)] == "Open" and abs(r.exit - 1.02) < 1e-6
+
+
+def test_stats_portfolio_one_per_ticker():
+    tr = pd.DataFrame({"symbol": ["A", "A", "B", "C"], "entry_day": [1, 5, 2, 3], "exit_day": [10, 12, 4, 6],
+                       "reason": [1, 0, 1, 0], "ret": [0.10, -0.05, 0.20, -0.10], "r": [2, -1, 4, -2],
+                       "bars": [9, 7, 2, 3], "mfe": [.1, .01, .2, 0], "mae": [-.01, -.05, 0, -.1]})
+    keep = sy.one_per_ticker(tr)
+    assert keep.tolist() == [True, False, True, True]
+    s = sy.stats(tr[keep])
+    assert s["n"] == 3 and abs(s["win"] - 2 / 3) < 1e-9 and abs(s["pf"] - 3.0) < 1e-9
+    pf = sy.portfolio(tr[keep], capital=1000, max_pos=2, size=0.5)
+    # A (500, +10%) e B (500, +20%) aperti; C saltato (2 posizioni); finale 1000 + 50 + 100
+    assert pf["taken"] == 2 and pf["skipped"] == 1 and abs(pf["final"] - 1150) < 1e-9
+
+
+def test_fast_scan_matches_full_evaluation():
+    """Il prefiltro non perde segnali: stessi segnali della valutazione completa seduta per seduta."""
+    from scanner import library, scan, training
+    from tests.test_offline import make_random_walk
+    df = make_random_walk(seed=11)
+    setups = [library.TEMPLATES[0], library.TEMPLATES[2], library.TEMPLATES[4],
+              {"name": "x", "filters": {"min_history_days": 300}, "conditions": [
+                  {"type": "new_high_low", "params": {"kind": "high", "timeframe": "D", "lookback": 60, "within_bars": 2}},
+                  {"type": "rsi", "params": {"timeframe": "D", "length": 14, "min_value": 80, "max_value": 100}, "negate": True}]}]
+    for st in setups:
+        st = training._ordered({**st, "conditions": [c for c in st["conditions"] if c["type"] != "relative_strength"]})
+        sig, _ = sy.scan_ticker("TEST", df, st)
+        lo, hi = 320, min(len(df), 620)
+        ok = np.zeros(len(df), bool)
+        for pos in range(lo - 1, hi):
+            ok[pos] = scan.evaluate("TEST", df.iloc[:pos + 1], st) is not None
+        brute = set(np.flatnonzero(ok & ~np.r_[False, ok[:-1]])) & set(range(lo, hi))
+        assert brute == {int(x) for x in sig if lo <= x < hi}, st["name"]
