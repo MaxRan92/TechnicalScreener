@@ -592,6 +592,10 @@ S: dict[str, tuple[str, str]] = {
                   "hanno lo stesso giorno di ingresso di altri). Linea verde: uno di questi; fascia chiara: il 90% dei "
                   "portafogli; fascia scura: il 50% centrale. Una fascia larga vuol dire che il risultato dipende molto "
                   "dalla fortuna: più posizioni, più piccole, la restringono."),
+    "sy.band_legend": ("Line: the portfolio · shaded area: Monte Carlo, {n} portfolios with a different random order of the "
+                       "signals of the same day (light = 90% of them, dark = the middle 50%).",
+                       "Linea: il portafoglio · area ombreggiata: Monte Carlo, {n} portafogli con un ordine casuale diverso dei "
+                       "segnali dello stesso giorno (chiara = il 90%, scura = il 50% centrale)."),
     "sy.mc_final": ("Final capital · median", "Capitale finale · mediana"),
     "sy.mc_cagr": ("CAGR · median", "CAGR · mediana"),
     "sy.mc_cagr_rng": ("CAGR · 5th–95th pct", "CAGR · 5°–95° pct"),

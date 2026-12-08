@@ -1820,6 +1820,12 @@ def _cls(x) -> str:
 
 
 AX = dict(labelColor="#e2e8f0", titleColor="#e2e8f0", gridColor="#152033", domainColor="#334155")
+XDATE = None        # asse delle date nel formato mm/aaaa (creato quando serve: altair si importa solo qui)
+
+
+def _xdate():
+    import altair as alt
+    return alt.Axis(format="%m/%Y", labelAngle=0, labelOverlap=True)
 
 
 def _show(chart, h=260) -> None:
@@ -2011,6 +2017,7 @@ def sy_kpis(b: dict) -> None:
 
 def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name: str) -> None:
     import altair as alt
+    XDATE = _xdate()
     tr = b["trades"]
     closed = tr[tr["reason"].isin(systematic.CLOSED)]
     s_ = b["stats"]
@@ -2045,21 +2052,23 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
             layers = []
             if band is not None and len(band):
                 b90 = alt.Chart(band).mark_area(color="#14b8a6", opacity=.12).encode(
-                    x=alt.X("date:T", title=None), y=alt.Y("p5:Q", title=t("sy.ax_equity"), scale=sc, axis=alt.Axis(format="$,.0f")),
+                    x=alt.X("date:T", title=None, axis=XDATE), y=alt.Y("p5:Q", title=t("sy.ax_equity"), scale=sc, axis=alt.Axis(format="$,.0f")),
                     y2="p95:Q")
                 b50 = alt.Chart(band).mark_area(color="#14b8a6", opacity=.22).encode(x="date:T", y=alt.Y("p25:Q", scale=sc), y2="p75:Q")
                 layers += [b90, b50]
             layers.append(alt.Chart(cv).mark_line(color="#2dd4bf", strokeWidth=2).encode(
-                x=alt.X("date:T", title=None), y=yax,
+                x=alt.X("date:T", title=None, axis=XDATE), y=yax,
                 tooltip=[alt.Tooltip("date:T"), alt.Tooltip("equity:Q", format="$,.0f")]))
             _show(alt.layer(*layers), 280)
+            if band is not None and len(band):
+                st.caption(t("sy.band_legend", n=mc.get("n", 0)))
             dd = alt.Chart(cv).mark_area(color="#ef4444", opacity=.45).encode(
-                x=alt.X("date:T", title=None), y=alt.Y("dd:Q", title=t("sy.ax_dd"), axis=alt.Axis(format="%")))
+                x=alt.X("date:T", title=None, axis=XDATE), y=alt.Y("dd:Q", title=t("sy.ax_dd"), axis=alt.Axis(format="%")))
             _show(dd, 100)
             tl = p_["timeline"].assign(invested=lambda d_: d_["invested"].clip(lower=0))
             if len(tl):
                 work = alt.Chart(tl).mark_area(color="#38bdf8", opacity=.45, interpolate="step-after").encode(
-                    x=alt.X("date:T", title=None), y=alt.Y("invested:Q", title=t("sy.ax_work"), axis=alt.Axis(format="%")),
+                    x=alt.X("date:T", title=None, axis=XDATE), y=alt.Y("invested:Q", title=t("sy.ax_work"), axis=alt.Axis(format="%")),
                     tooltip=[alt.Tooltip("date:T"), alt.Tooltip("invested:Q", format=".0%", title=t("sy.ax_work")),
                              alt.Tooltip("open:Q", title=t("sy.maxpos"))])
                 _show(work, 110)
