@@ -155,3 +155,35 @@ def test_archive_universe_and_rs_only_tradable():
     rs = history.rs_weekly(prices)
     assert rs[["PENNY", "THIN"]].isna().all().all() if {"PENNY", "THIN"} <= set(rs.columns) else True
     assert rs[["BIG1", "BIG2"]].notna().any().all()
+
+
+def test_max_loss_cap_and_skip():
+    # stop a 3 ATR molto lontano: con il limite al 10% esce a -10%; con "salta" il trade non si fa
+    p, d = make([(1.0, 1.0, 0.85, 0.86)] + FLAT)
+    p[0, :S + 1, 1], p[0, :S + 1, 2] = 1.15, 0.85         # prima del segnale escursioni del 30%: ATR ~0.30
+    base = {"direction": "long", "entry": "open", "cost": 0.0, "sl_type": "atr", "sl": 3}
+    r = sy.simulate(p, d, base).iloc[0]
+    assert sy.REASONS[int(r.reason)] != "SL"               # stop a ~-90%: non scatta
+    r = sy.simulate(p, d, {**base, "max_loss_mode": "cap", "max_loss": 0.10}).iloc[0]
+    assert sy.REASONS[int(r.reason)] == "SL" and abs(r.ret + 0.10) < 1e-6 and abs(r.r + 1) < 1e-6
+    r = sy.simulate(p, d, {**base, "max_loss_mode": "skip", "max_loss": 0.10}).iloc[0]
+    assert sy.REASONS[int(r.reason)] == "Wide"
+    # senza stop loss il limite fa da stop
+    r = sy.simulate(p, d, {"direction": "long", "entry": "open", "cost": 0.0, "max_loss_mode": "cap", "max_loss": 0.05}).iloc[0]
+    assert sy.REASONS[int(r.reason)] == "SL" and abs(r.ret + 0.05) < 1e-6
+
+
+def test_interest_on_cash():
+    # un trade a rendimento zero con metà del capitale per 365 giorni: l'altra metà matura il 4% annuo
+    tr = pd.DataFrame({"symbol": ["A"], "entry_day": [0], "exit_day": [365], "reason": [3], "ret": [0.0]})
+    pf = sy.portfolio(tr, capital=1000, max_pos=1, size=0.5, fixed=0.04)
+    exp = 500 * ((1 + 0.04 / 365) ** 365 - 1)
+    assert abs(pf["interest"] - exp) < 1e-6 and abs(pf["final"] - 1000 - exp) < 1e-6
+    assert abs(pf["cash_only"] - 1000 * (1 + 0.04 / 365) ** 365) < 1e-6
+    # tasso storico: 2% per 6 mesi poi 6%; in media ~4%
+    days = pd.date_range(pd.Timestamp(0, unit="D"), periods=400, freq="D")
+    rates = pd.Series(np.where(np.arange(400) < 182, 2.0, 6.0), index=days)
+    pf2 = sy.portfolio(tr, capital=1000, max_pos=1, size=0.0001, rates=rates)
+    assert 35 < pf2["interest"] < 45
+    # senza tassi nessun interesse
+    assert sy.portfolio(tr, capital=1000, max_pos=1, size=0.5)["interest"] == 0.0

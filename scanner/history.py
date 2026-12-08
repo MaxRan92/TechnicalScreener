@@ -54,6 +54,7 @@ def _download(batch: list[str], start: str) -> dict[str, pd.DataFrame]:
     return out
 
 
+RATE_SYMBOL = "^IRX"                             # rendimento dei T-bill USA a 3 mesi (%, annuo), per la liquidità
 BENCHMARKS = ["SPY", "RSP", "IWM"]               # indici di confronto (S&P 500, S&P 500 equipesato, small cap):
                                                 # nell'archivio solo per i confronti, mai usati come titoli
 RS_MIN_PRICE, RS_MIN_DVOL = 5.0, 10_000_000      # titolo negoziabile: prezzo e controvalore medio (20 sedute)
@@ -134,6 +135,12 @@ def build(tickers: list[str], out_dir: Path, universe: pd.DataFrame | None = Non
     pd.DataFrame(rows).to_parquet(out_dir / "index.parquet", index=False)
     rs = rs_weekly(prices)
     rs.to_parquet(out_dir / "rs_weekly.parquet", compression="zstd")
+    try:                                             # tasso USD per gli interessi sulla liquidità (scheda Systematic)
+        r = _download([RATE_SYMBOL], start).get(RATE_SYMBOL)
+        if r is not None and len(r):
+            r["Close"].rename("rate").to_frame().to_parquet(out_dir / "rates.parquet")
+    except Exception as e:
+        log(f"[warn] tassi: {e}")
     meta = {"built_at": pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds"), "start": start,
             "n_symbols": len(prices), "n_rows": int(n_rows)}
     (out_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
@@ -180,6 +187,15 @@ class Archive:
             p = self._path("index.parquet")
             self._index = pd.read_parquet(p) if p else pd.DataFrame(columns=["symbol", "shard", "first", "last", "n"])
         return self._index
+
+    def rates(self) -> pd.Series | None:
+        """Rendimento dei T-bill USA a 3 mesi (% annuo, giornaliero), se l'archivio lo contiene."""
+        p = self._path("rates.parquet")
+        if p is None:
+            return None
+        r = pd.read_parquet(p)["rate"]
+        r.index = pd.DatetimeIndex(r.index)
+        return r if len(r) else None
 
     def rs(self) -> pd.DataFrame | None:
         if self._rs is None:

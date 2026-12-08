@@ -1724,16 +1724,17 @@ EPOCH = pd.Timestamp("1970-01-01")
 # valore iniziale dei campi numerici per ogni tipo (ogni tipo ha il suo campo: cambiando tipo non si mescolano)
 SY_VALS = {"sl": {"pct": 8.0, "atr": 2.0, "low": 10.0}, "tp": {"pct": 20.0, "r": 3.0, "atr": 4.0},
            "trail": {"pct": 10.0, "atr": 3.0}, "time": {"d": 20, "w": 8}}
-SY_KEYS = ["sy_dir", "sy_entry", "sy_entry_valid", "sy_sl_type", "sy_tp_type", "sy_trail_type", "sy_time_unit",
-           "sy_cost", "sy_one", "sy_mode", "sy_n", "sy_capital", "sy_maxpos", "sy_size"] + \
+SY_KEYS = ["sy_dir", "sy_entry", "sy_entry_valid", "sy_sl_type", "sy_tp_type", "sy_trail_type", "sy_time_unit", "sy_ml_mode", "sy_ml",
+           "sy_cost", "sy_one", "sy_mode", "sy_n", "sy_capital", "sy_maxpos", "sy_size", "sy_cash", "sy_cash_rate"] + \
           [f"sy_{k}_{x}" for k, d_ in SY_VALS.items() for x in d_]
 
 
 def sy_init() -> None:
     ss = st.session_state
     defaults = {"sy_dir": "long", "sy_entry": "open", "sy_entry_valid": 3, "sy_sl_type": "atr", "sy_tp_type": "r",
-                "sy_trail_type": "none", "sy_time_unit": "w", "sy_cost": 0.10, "sy_one": True, "sy_mode": "all",
+                "sy_trail_type": "none", "sy_time_unit": "w", "sy_ml_mode": "none", "sy_ml": 20.0, "sy_cost": 0.10, "sy_one": True, "sy_mode": "all",
                 "sy_n": 200, "sy_capital": 10_000, "sy_maxpos": 10, "sy_size": 10.0, "sy_seed": 0,
+                "sy_cash": "hist", "sy_cash_rate": 3.0,
                 "sy_from": pd.Timestamp("1999-01-01").date(), "sy_to": pd.Timestamp.today().date()}
     for k, v in defaults.items():
         ss.setdefault(k, v)
@@ -1750,7 +1751,8 @@ def sy_rules() -> dict:
             "sl_type": sl_t, "sl": (val("sl", sl_t) / 100 if sl_t == "pct" else val("sl", sl_t)) if sl_t != "none" else 0,
             "tp_type": tp_t, "tp": (val("tp", tp_t) / 100 if tp_t == "pct" else val("tp", tp_t)) if tp_t != "none" else 0,
             "trail_type": tr_t, "trail": (val("trail", tr_t) / 100 if tr_t == "pct" else val("trail", tr_t)) if tr_t != "none" else 0,
-            "time_unit": tu, "time": int(val("time", tu)) if tu != "none" else 0, "cost": float(ss["sy_cost"]) / 100}
+            "time_unit": tu, "time": int(val("time", tu)) if tu != "none" else 0, "cost": float(ss["sy_cost"]) / 100,
+            "max_loss_mode": ss["sy_ml_mode"], "max_loss": float(ss["sy_ml"]) / 100 if ss["sy_ml_mode"] != "none" else 0}
 
 
 def sy_day(d) -> int:
@@ -1783,6 +1785,27 @@ def sy_spy_yahoo() -> pd.Series | None:
     return df["Close"] if df is not None and len(df) else None
 
 
+@st.cache_data(show_spinner=False, ttl=12 * 3600)
+def sy_rates_online() -> pd.Series | None:
+    """Rendimento dei T-bill USA a 3 mesi (% annuo): Yahoo (^IRX), altrimenti FRED (serie DTB3)."""
+    try:
+        df = data.download_one(history.RATE_SYMBOL, period="max")
+        if df is not None and len(df):
+            return df["Close"]
+    except Exception:
+        pass
+    try:
+        import io
+        import requests
+        r = requests.get("https://fred.stlouisfed.org/graph/fredgraph.csv?id=DTB3", timeout=20)
+        r.raise_for_status()
+        f = pd.read_csv(io.StringIO(r.text))
+        ser = pd.Series(pd.to_numeric(f.iloc[:, 1], errors="coerce").to_numpy(), index=pd.to_datetime(f.iloc[:, 0]))
+        return ser.dropna() if ser.notna().any() else None
+    except Exception:
+        return None
+
+
 @st.cache_data(show_spinner=False, max_entries=8)
 def sy_backtest(dir_s: str, ver: str, rules_j: str, sample_j: str, port_j: str, one: bool, arch_stamp: str) -> dict:
     bench = None
@@ -1791,7 +1814,16 @@ def sy_backtest(dir_s: str, ver: str, rules_j: str, sample_j: str, port_j: str, 
         bench = spy["Close"] if spy is not None and len(spy) else sy_spy_yahoo()
     except Exception:
         bench = None
-    return systematic.backtest(Path(dir_s), json.loads(rules_j), json.loads(sample_j), json.loads(port_j), one, bench=bench)
+    rates = None
+    if json.loads(port_j).get("cash") == "hist":        # tasso USD: dall'archivio, altrimenti da Yahoo o FRED
+        try:
+            rates = arch.rates() if arch is not None else None
+        except Exception:
+            rates = None
+        if rates is None:
+            rates = sy_rates_online()
+    return systematic.backtest(Path(dir_s), json.loads(rules_j), json.loads(sample_j), json.loads(port_j), one,
+                               bench=bench, rates=rates)
 
 
 @st.cache_data(show_spinner=False, max_entries=8)
@@ -1976,6 +2008,11 @@ def sy_rules_form() -> None:
                        help=t("sy.h_v_time"))
     c2.number_input(t("sy.cost"), 0.0, 5.0, step=0.05, format="%.2f", key="sy_cost", help=t("sy.cost_help"))
     c3.checkbox(t("sy.one"), key="sy_one", help=t("sy.one_help"))
+    c1, _, _ = st.columns(3)
+    a, b = c1.columns([1.7, 1])
+    a.selectbox(t("sy.ml"), ["none", "cap", "skip"], format_func=lambda x: t(f"sy.ml_{x}"), key="sy_ml_mode", help=t("sy.h_ml"))
+    if ss["sy_ml_mode"] != "none":
+        b.number_input(t("sy.v_pct"), 1.0, 90.0, step=1.0, key="sy_ml", help=t("sy.h_v_ml"))
     if ss["sy_tp_type"] == "r" and ss["sy_sl_type"] == "none":
         st.caption("⚠️ " + t("sy.tp_r") + ": " + t("sy.sl") + " = " + t("sy.none"))
     st.caption(t("sy.horizon_note"))
@@ -2005,11 +2042,18 @@ def sy_port_form() -> dict:
     c1.number_input(t("sy.capital"), 1_000, 100_000_000, step=1_000, key="sy_capital", help=t("sy.h_capital"))
     c2.number_input(t("sy.maxpos"), 1, 100, step=1, key="sy_maxpos", help=t("sy.h_maxpos"))
     c3.number_input(t("sy.size"), 1.0, 100.0, step=1.0, key="sy_size", help=t("sy.h_size"))
+    c1, c2, _ = st.columns(3)
+    a, b = c1.columns([1.7, 1])
+    a.selectbox(t("sy.cash"), ["none", "hist", "fixed"], format_func=lambda x: t(f"sy.cash_{x}"), key="sy_cash",
+                help=t("sy.h_cash"))
+    if ss["sy_cash"] == "fixed":
+        b.number_input(t("sy.cash_rate"), 0.0, 20.0, step=0.25, key="sy_cash_rate", help=t("sy.h_cash_rate"))
     st.caption(t("sy.port_help"))
     lev = ss["sy_size"] / 100 * ss["sy_maxpos"]
     if lev > 1.0001:
         st.caption("⚠️ " + t("sy.leverage", x=lev))
-    return {"capital": float(ss["sy_capital"]), "max_pos": int(ss["sy_maxpos"]), "size": float(ss["sy_size"]) / 100}
+    return {"capital": float(ss["sy_capital"]), "max_pos": int(ss["sy_maxpos"]), "size": float(ss["sy_size"]) / 100,
+            "cash": ss["sy_cash"], "cash_rate": float(ss["sy_cash_rate"]) / 100}
 
 
 def sy_kpis(b: dict) -> None:
@@ -2067,6 +2111,8 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
         if len(cv) > 1:
             band = mc.get("band")
             vals = [cv["equity"]] + ([band["p5"], band["p95"]] if band is not None and len(band) else [])
+            if p_.get("cash_curve") is not None and len(p_["cash_curve"]):
+                vals.append(p_["cash_curve"]["equity"])
             lo_, hi_ = float(min(v.min() for v in vals)), float(max(v.max() for v in vals))
             log_ = hi_ / max(lo_, 1) > 4                     # scala logaritmica solo se il capitale si moltiplica
             sc = (alt.Scale(type="log", domain=[lo_ * 0.95, hi_ * 1.05], nice=False) if log_
@@ -2079,6 +2125,11 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
                     y2="p95:Q")
                 b50 = alt.Chart(band).mark_area(color="#14b8a6", opacity=.22).encode(x="date:T", y=alt.Y("p25:Q", scale=sc), y2="p75:Q")
                 layers += [b90, b50]
+            ccv = p_.get("cash_curve")
+            if ccv is not None and len(ccv):
+                layers.append(alt.Chart(ccv).mark_line(color="#94a3b8", strokeWidth=1.5, strokeDash=[6, 4]).encode(
+                    x=alt.X("date:T", title=None, axis=XDATE), y=alt.Y("equity:Q", scale=sc),
+                    tooltip=[alt.Tooltip("date:T"), alt.Tooltip("equity:Q", format="$,.0f", title=t("sy.lg_cash"))]))
             layers.append(alt.Chart(cv).mark_line(color="#2dd4bf", strokeWidth=2).encode(
                 x=alt.X("date:T", title=None, axis=XDATE), y=yax,
                 tooltip=[alt.Tooltip("date:T"), alt.Tooltip("equity:Q", format="$,.0f")]))
@@ -2086,6 +2137,8 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
             lg = [("line", "#2dd4bf", t("sy.lg_port"))]
             if band is not None and len(band):
                 lg += [("band", "#14b8a6", t("sy.lg_mc90")), ("band2", "#14b8a6", t("sy.lg_mc50"))]
+            if p_.get("cash_curve") is not None:
+                lg.append(("dash", "#94a3b8", t("sy.lg_cash")))
             st.html(ui.legend(lg))
             dd = alt.Chart(cv).mark_area(color="#ef4444", opacity=.45).encode(
                 x=alt.X("date:T", title=None, axis=XDATE), y=alt.Y("dd:Q", title=t("sy.ax_dd"), axis=alt.Axis(format="%")))
@@ -2100,6 +2153,10 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
             st.caption(t("sy.equity_cap", c=f"${float(st.session_state['sy_capital']):,.0f}", f=f"${p_['final']:,.0f}",
                          r=_pct(p_["ret"], 0), y=f"{p_['years']:.1f}", g=_pct(p_["cagr"]), d=_pct(p_["dd"]),
                          w=_pct(p_["exposure"], 0, False), k=f"{p_['taken']:,}", s=f"{p_['skipped']:,}"))
+            if p_.get("cash_on"):
+                st.caption(t("sy.cash_cap", i=f"${p_['interest']:,.0f}", c=f"${p_['cash_only']:,.0f}", g=_pct(p_["cash_only_cagr"])))
+            elif b.get("cash_missing"):
+                st.caption("⚠️ " + t("sy.cash_na"))
             runs = mc.get("runs")
             if runs is not None and len(runs):
                 st.html(ui.section(t("sy.mc_title", n=mc["n"])))
@@ -2431,6 +2488,8 @@ with tab_sys:
                     extra.append(t("sy.summary_extra", d=f"{bt['dropped']:,}"))
                 if bt["n_noentry"]:
                     extra.append(t("sy.summary_noentry", n=f"{bt['n_noentry']:,}"))
+                if bt.get("n_wide"):
+                    extra.append(t("sy.summary_wide", n=f"{bt['n_wide']:,}", x=f"{st.session_state['sy_ml']:g}%"))
                 if bt["stats"].get("n_open"):
                     extra.append(t("sy.summary_open", n=bt["stats"]["n_open"]))
                 st.caption(" · ".join(extra))

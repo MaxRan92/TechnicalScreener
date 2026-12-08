@@ -41,7 +41,7 @@ PRE, POST = 20, 260                 # sedute salvate prima e dopo il segnale
 T = PRE + 1 + POST
 CTRL_PER_TICKER = 3                 # ingressi a caso per titolo (termine di paragone)
 MAX_SIGNALS = 120_000               # oltre: il setup è troppo largo per essere un segnale
-REASONS = ["SL", "TP", "Trail", "Time", "Horizon", "Open", "NoEntry", "Skip"]
+REASONS = ["SL", "TP", "Trail", "Time", "Horizon", "Open", "NoEntry", "Skip", "Wide"]   # Wide: stop troppo lontano, trade saltato
 CLOSED = (0, 1, 2, 3, 4)            # trade chiusi (Open = ancora aperto all'ultimo dato)
 EPS = 1e-9
 
@@ -677,6 +677,9 @@ def simulate(path: np.ndarray, days: np.ndarray, rules: dict) -> pd.DataFrame:
     tp_type, tp_v = rules.get("tp_type", "none"), float(rules.get("tp", 0) or 0)
     tr_type, tr_v = rules.get("trail_type", "none"), float(rules.get("trail", 0) or 0)
     t_unit, t_v = rules.get("time_unit", "none"), int(rules.get("time", 0) or 0)
+    ml_mode, ml_v = rules.get("max_loss_mode", "none"), float(rules.get("max_loss", 0) or 0)
+    if ml_mode not in ("cap", "skip"):
+        ml_v = 0.0
     hold = t_v * (5 if t_unit == "w" else 1) if t_unit in ("d", "w") and t_v > 0 else 0
 
     def set_levels(ix: np.ndarray) -> None:
@@ -696,6 +699,14 @@ def simulate(path: np.ndarray, days: np.ndarray, rules: dict) -> pd.DataFrame:
                 sl = np.nanmin(seg, axis=1) if long_ else np.nanmax(seg, axis=1)
         else:
             sl = np.full(len(ix), np.nan)
+        wide = np.zeros(len(ix), bool)
+        if ml_v > 0:                    # perdita massima per trade
+            cap = e * (1 - sgn * ml_v)
+            if ml_mode == "skip":       # stop più lontano del limite: il trade non si fa
+                with np.errstate(invalid="ignore"):
+                    wide = np.isfinite(sl) & (np.abs(e - sl) / e > ml_v + 1e-12)
+            else:                       # stop limitato: il più vicino tra lo stop scelto e il limite
+                sl = np.where(np.isfinite(sl), np.maximum(sl, cap) if long_ else np.minimum(sl, cap), cap)
         bad = np.isfinite(sl) & ((sl >= e) if long_ else (sl <= e))
         noentry = ~np.isfinite(e)
         rk = np.abs(e - sl) / e
@@ -709,8 +720,9 @@ def simulate(path: np.ndarray, days: np.ndarray, rules: dict) -> pd.DataFrame:
             t_ = np.full(len(ix), np.nan)
         stop[ix], stop0[ix], tp[ix], risk[ix] = sl, sl, t_, rk
         best[ix] = e
-        done[ix[bad | noentry]] = True
+        done[ix[bad | noentry | wide]] = True
         reason[ix[bad]] = 7
+        reason[ix[wide & ~bad]] = 8
         reason[ix[noentry]] = 6
 
     mode = rules.get("entry", "open")
@@ -894,21 +906,58 @@ def stats(tr: pd.DataFrame) -> dict:
     }
 
 
+def cash_growth(rates: pd.Series | None, fixed: float | None, first: int, last: int) -> np.ndarray | None:
+    """Crescita della liquidità giorno per giorno (giorni di calendario da `first` a `last`): G[k] = valore al giorno
+    first+k di 1 $ depositato al giorno first. Tasso fisso (frazione annua) oppure storico (rates: % annuo,
+    es. T-bill a 3 mesi), interesse giornaliero composto. None = nessun interesse."""
+    n = int(last) - int(first) + 1
+    if n <= 0:
+        return None
+    if fixed is not None:
+        daily = np.full(n, float(fixed) / 365.0)
+    else:
+        if rates is None or not len(rates):
+            return None
+        days = pd.to_datetime(np.arange(int(first), int(last) + 1), unit="D")
+        r = rates.sort_index()
+        r = r[~r.index.duplicated(keep="last")].reindex(r.index.union(days)).ffill().bfill().reindex(days)
+        daily = r.to_numpy(dtype=float) / 100.0 / 365.0
+        daily = np.nan_to_num(daily, nan=0.0)
+    return np.concatenate([[1.0], np.cumprod(1.0 + daily[:-1])])
+
+
 def _port_run(entry: np.ndarray, exit_: np.ndarray, ret: np.ndarray, order: np.ndarray, capital: float,
-              max_pos: int, size: float):
+              max_pos: int, size: float, growth: np.ndarray | None = None, g0: int = 0):
     """Un portafoglio: trade in `order`, ciascuno con `size` del capitale realizzato, al massimo `max_pos`
-    aperti insieme (gli altri saltati). Restituisce capitale finale, curva (giorno, capitale), presi, saltati e
-    la cronologia (giorno, posizioni aperte, quota del capitale investita)."""
+    aperti insieme (gli altri saltati). growth: crescita della liquidità (cash_growth, dal giorno g0): la parte
+    non investita matura interessi (se negativa, con la leva, li paga). Restituisce capitale finale, curva
+    (giorno, capitale), presi, saltati, cronologia (giorno, posizioni aperte, quota investita) e interessi."""
     import heapq
     eq = float(capital)
     heap: list = []
     curve, tl = [], []
     taken = skipped = 0
     inv = 0.0
+    interest = 0.0
+    last = None
+    n_g = len(growth) if growth is not None else 0
+
+    def accrue(day: int) -> None:
+        nonlocal eq, interest, last
+        if growth is None:
+            return
+        if last is not None and day > last:
+            a, b = min(max(last - g0, 0), n_g - 1), min(max(day - g0, 0), n_g - 1)
+            gain = (eq - inv) * (growth[b] / growth[a] - 1.0)
+            eq += gain
+            interest += gain
+        last = day if last is None else max(last, day)
+
     for i in order:
-        a = entry[i]
+        a = int(entry[i])
         while heap and heap[0][0] < a:
             d_, pnl, al = heapq.heappop(heap)
+            accrue(d_)
             eq += pnl
             inv -= al
             curve.append((d_, eq))
@@ -916,18 +965,20 @@ def _port_run(entry: np.ndarray, exit_: np.ndarray, ret: np.ndarray, order: np.n
         if len(heap) >= max_pos:
             skipped += 1
             continue
+        accrue(a)
         al = eq * size
         heapq.heappush(heap, (int(exit_[i]), al * float(ret[i]), al))
         inv += al
         taken += 1
-        tl.append((int(a), len(heap), inv / eq if eq > 0 else 0.0))
+        tl.append((a, len(heap), inv / eq if eq > 0 else 0.0))
     while heap:
         d_, pnl, al = heapq.heappop(heap)
+        accrue(d_)
         eq += pnl
         inv -= al
         curve.append((d_, eq))
         tl.append((d_, len(heap), inv / eq if eq > 0 else 0.0))
-    return eq, curve, taken, skipped, tl
+    return eq, curve, taken, skipped, tl, interest
 
 
 def _order(entry: np.ndarray, rng: np.random.Generator) -> np.ndarray:
@@ -949,18 +1000,22 @@ def _max_dd(eqs: np.ndarray, capital: float) -> float:
     return float(np.min(eqs / np.maximum.accumulate(np.maximum(eqs, capital)) - 1)) if len(eqs) else 0.0
 
 
-def portfolio(tr: pd.DataFrame, capital: float = 10_000, max_pos: int = 10, size: float = 0.10, seed: int = 0) -> dict:
+def portfolio(tr: pd.DataFrame, capital: float = 10_000, max_pos: int = 10, size: float = 0.10, seed: int = 0,
+              rates: pd.Series | None = None, fixed: float | None = None) -> dict:
     """Capitale con posizioni contemporanee (interesse composto). I segnali dello stesso giorno entrano in ordine
     casuale (seed fisso: stesso risultato a ogni apertura)."""
     x = tr[tr["reason"].isin(CLOSED)]
     entry, exit_, ret = (x[c].to_numpy() for c in ("entry_day", "exit_day", "ret"))
     empty = {"curve": pd.DataFrame(columns=["date", "equity", "dd"]), "final": capital, "ret": 0.0, "cagr": 0.0, "dd": 0.0,
-             "taken": 0, "skipped": 0, "years": 0.0, "exposure": 0.0,
+             "taken": 0, "skipped": 0, "years": 0.0, "exposure": 0.0, "interest": 0.0, "cash_on": False,
+             "cash_only": capital, "cash_only_cagr": 0.0,
              "timeline": pd.DataFrame(columns=["date", "open", "invested"])}
     if not len(x):
         return empty
-    final, curve, taken, skipped, tl = _port_run(entry, exit_, ret, _order(entry, np.random.default_rng(seed)),
-                                                 capital, max_pos, size)
+    first, last_day = int(entry.min()), int(exit_.max())
+    growth = cash_growth(rates, fixed, first, last_day) if (rates is not None or fixed is not None) else None
+    final, curve, taken, skipped, tl, interest = _port_run(entry, exit_, ret, _order(entry, np.random.default_rng(seed)),
+                                                           capital, max_pos, size, growth, first)
     cv = pd.DataFrame(curve, columns=["day", "equity"]).groupby("day", as_index=False).last()
     first_day = int(entry.min())
     cv = pd.concat([pd.DataFrame({"day": [first_day], "equity": [float(capital)]}), cv], ignore_index=True)
@@ -972,11 +1027,15 @@ def portfolio(tr: pd.DataFrame, capital: float = 10_000, max_pos: int = 10, size
     tld["date"] = pd.to_datetime(tld["day"], unit="D")
     return {"curve": cv[["date", "equity", "dd"]], "final": float(final), "ret": final / capital - 1, "cagr": float(cagr),
             "dd": float(cv["dd"].min()), "taken": taken, "skipped": skipped, "years": yrs, "exposure": _exposure(tl),
-            "timeline": tld[["date", "open", "invested"]]}
+            "timeline": tld[["date", "open", "invested"]], "interest": float(interest), "cash_on": growth is not None,
+            "cash_curve": (pd.DataFrame({"date": pd.to_datetime(np.arange(first, last_day + 1, 7), unit="D"),
+                                         "equity": capital * growth[::7]}) if growth is not None else None),
+            "cash_only": float(capital * growth[-1]) if growth is not None else float(capital),
+            "cash_only_cagr": float(growth[-1] ** (1 / yrs) - 1) if growth is not None else 0.0}
 
 
 def portfolio_mc(tr: pd.DataFrame, capital: float = 10_000, max_pos: int = 10, size: float = 0.10,
-                 runs: int | None = None, seed: int = 1) -> dict:
+                 runs: int | None = None, seed: int = 1, rates: pd.Series | None = None, fixed: float | None = None) -> dict:
     """Monte Carlo: lo stesso portafoglio rifatto molte volte, ogni volta con un ordine casuale diverso dei segnali
     che arrivano lo stesso giorno (la sola scelta arbitraria quando le posizioni non bastano per tutti)."""
     x = tr[tr["reason"].isin(CLOSED)]
@@ -987,11 +1046,13 @@ def portfolio_mc(tr: pd.DataFrame, capital: float = 10_000, max_pos: int = 10, s
     runs = runs or int(np.clip(2_500_000 // n, 50, 500))
     rng = np.random.default_rng(seed)
     first, last = int(entry.min()), int(exit_.max())
+    growth = cash_growth(rates, fixed, first, last) if (rates is not None or fixed is not None) else None
     grid = np.unique(np.r_[np.arange(first, last, 14), last])
     eq_grid = np.empty((runs, len(grid)))
     rows = []
     for k in range(runs):
-        final, curve, taken, skipped, tl = _port_run(entry, exit_, ret, _order(entry, rng), capital, max_pos, size)
+        final, curve, taken, skipped, tl, _ = _port_run(entry, exit_, ret, _order(entry, rng), capital, max_pos, size,
+                                                        growth, first)
         dd_ = np.array([c[0] for c in curve], float)
         ee = np.array([c[1] for c in curve], float)
         pos = np.searchsorted(dd_, grid, side="right") - 1
@@ -1125,7 +1186,7 @@ def _run(d: Path, sel: pd.DataFrame, rules: dict, drift_rows: int = 0) -> tuple[
 
 
 def backtest(d: Path, rules: dict, sample: dict, port: dict, one_per: bool = True,
-             bench: pd.Series | None = None) -> dict:
+             bench: pd.Series | None = None, rates: pd.Series | None = None) -> dict:
     """Tutto quello che mostra la scheda: trade, statistiche, portafoglio, anni, confronto con ingressi a caso e
     con l'indice (bench: chiusure dell'S&P 500 se l'archivio lo contiene)."""
     meta = load_meta(d)
@@ -1133,6 +1194,7 @@ def backtest(d: Path, rules: dict, sample: dict, port: dict, one_per: bool = Tru
     tr, sc, srows = _run(d, sel, rules, DRIFT_MAX)
     n_noentry = int((tr["reason"] == 6).sum())
     n_skip = int((tr["reason"] == 7).sum())
+    n_wide = int((tr["reason"] == 8).sum())
     tr = tr[tr["reason"] <= 5]
     dropped = 0
     if one_per and len(tr):
@@ -1154,9 +1216,13 @@ def backtest(d: Path, rules: dict, sample: dict, port: dict, one_per: bool = Tru
              "bench_drift": drift(bs) if bs is not None else None,
              "ext_ctrl": extremes(cc, crows), "ext_sig": extremes(sc, srows)}
     pargs = (port.get("capital", 10_000), int(port.get("max_pos", 10)), port.get("size", 0.10))
-    return {"trades": tr, "stats": stats(tr), "port": portfolio(tr, *pargs), "mc": portfolio_mc(tr, *pargs),
+    mode = port.get("cash", "none")                 # interessi sulla liquidità: none / hist / fixed
+    ckw = ({"rates": rates} if mode == "hist" and rates is not None
+           else {"fixed": float(port.get("cash_rate", 0.0))} if mode == "fixed" else {})
+    return {"trades": tr, "stats": stats(tr), "port": portfolio(tr, *pargs, **ckw), "mc": portfolio_mc(tr, *pargs, **ckw),
+            "cash_missing": mode == "hist" and rates is None,
             "years": by_year(tr), "drift": dr, "ctrl_stats": stats(ctr), "ctrl_drift": cdr, "after": after,
-            "n_in_range": len(sel), "n_noentry": n_noentry, "n_skip": n_skip, "dropped": dropped,
+            "n_in_range": len(sel), "n_noentry": n_noentry, "n_skip": n_skip, "n_wide": n_wide, "dropped": dropped,
             "n_symbols": int(tr["symbol"].nunique()) if len(tr) else 0}
 
 

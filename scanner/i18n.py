@@ -527,6 +527,20 @@ S: dict[str, tuple[str, str]] = {
     "sy.v_low": ("Days", "Giorni"),
     "sy.v_r": ("R", "R"),
     "sy.v_time": ("How many", "Quanti"),
+    "sy.ml": ("Max loss per trade", "Perdita massima per trade"),
+    "sy.ml_none": ("No limit", "Nessun limite"),
+    "sy.ml_cap": ("Stop at most X% away", "Stop al massimo a X%"),
+    "sy.ml_skip": ("Skip if the stop is farther than X%", "Salta se lo stop è oltre X%"),
+    "sy.summary_wide": ("{n} trades skipped: stop farther than {x}", "{n} trade saltati: stop oltre {x}"),
+    "sy.h_ml": ("A limit on the loss of a single trade, on top of the stop loss. Stop at most X% away: the stop chosen (e.g. in "
+                "ATRs) can never be farther than X% from the entry; the nearer of the two is used (also with no stop loss). "
+                "Skip if the stop is farther than X%: when the stop chosen would be too far (very volatile stock), the trade is "
+                "not taken. Neither protects from gaps: if the stock opens far below the stop, the exit is at the open.",
+                "Un limite alla perdita del singolo trade, in aggiunta allo stop loss. Stop al massimo a X%: lo stop scelto (es. "
+                "in ATR) non può mai essere più lontano di X% dall'ingresso; si usa il più vicino dei due (anche senza stop loss). "
+                "Salta se lo stop è oltre X%: quando lo stop scelto sarebbe troppo lontano (titolo molto volatile), il trade non "
+                "si fa. Nessuno dei due protegge dai gap: se il titolo apre molto sotto lo stop, l'uscita è all'apertura."),
+    "sy.h_v_ml": ("Maximum distance of the stop from the entry, in percent.", "Distanza massima dello stop dall'ingresso, in percentuale."),
     "sy.cost": ("Costs per side (%)", "Costi per lato (%)"),
     "sy.cost_help": ("Commission and slippage, paid on entry and on exit.", "Commissioni e slippage, pagati in ingresso e in uscita."),
     "sy.one": ("One position per stock at a time", "Una posizione per titolo alla volta"),
@@ -543,6 +557,27 @@ S: dict[str, tuple[str, str]] = {
     "sy.capital": ("Starting capital ($)", "Capitale iniziale ($)"),
     "sy.maxpos": ("Max open positions", "Posizioni aperte al massimo"),
     "sy.size": ("Size per trade (% of capital)", "Dimensione per trade (% del capitale)"),
+    "sy.cash": ("Interest on cash", "Interessi sulla liquidità"),
+    "sy.cash_none": ("None", "Nessuno"),
+    "sy.cash_hist": ("USD base rate (historical)", "Tasso base USD (storico)"),
+    "sy.cash_fixed": ("Fixed rate", "Tasso fisso"),
+    "sy.cash_rate": ("% per year", "% annuo"),
+    "sy.h_cash": ("The capital not invested in trades earns interest day by day, compounding. USD base rate: the yield of 3-month "
+                  "US Treasury bills, historical, day by day (e.g. ~6% in 2000, ~0% in 2009–2015 and 2020–21, ~5% in 2023–24). "
+                  "Fixed rate: the same rate for the whole period. With leverage (negative cash) the same rate is paid.",
+                  "Il capitale non investito nei trade matura interessi giorno per giorno, con interesse composto. Tasso base "
+                  "USD: il rendimento dei T-bill USA a 3 mesi, storico, giorno per giorno (es. ~6% nel 2000, ~0% nel 2009–2015 "
+                  "e 2020–21, ~5% nel 2023–24). Tasso fisso: lo stesso tasso per tutto il periodo. Con la leva (liquidità "
+                  "negativa) si paga lo stesso tasso."),
+    "sy.h_cash_rate": ("Annual interest rate on the cash.", "Tasso di interesse annuo sulla liquidità."),
+    "sy.cash_cap": ("Interest on cash: {i} (included in the capital) · all the capital in cash at the same rate: {c} (CAGR {g}) — "
+                    "the minimum the system has to beat.",
+                    "Interessi sulla liquidità: {i} (compresi nel capitale) · tutto il capitale in liquidità allo stesso tasso: "
+                    "{c} (CAGR {g}) — il minimo che il sistema deve battere."),
+    "sy.cash_na": ("USD rate not available (not in the archive, Yahoo and FRED did not answer): no interest on cash. Try again later.",
+                   "Tasso USD non disponibile (non è nell'archivio, Yahoo e FRED non hanno risposto): niente interessi sulla "
+                   "liquidità. Riprova più tardi."),
+    "sy.lg_cash": ("All in cash at the same rate", "Tutto in liquidità allo stesso tasso"),
     "sy.leverage": ("Size × max positions = {x:.0%} of the capital: leverage.", "Dimensione × posizioni = {x:.0%} del capitale: leva."),
     "sy.port_help": ("Trades are taken in date order (signals of the same day in random order), each with that share "
                      "of the capital at the time; when the positions are all in use the new signals are skipped. Compounding.",

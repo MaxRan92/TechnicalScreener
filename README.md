@@ -254,4 +254,9 @@ Setup filters (price, volume) are applied at the date of each signal. The weekly
 week only the stocks tradable that week (price ≥ $5, 20-day average turnover ≥ $10M).
 `python build_history.py --scanner-universe` builds the old, smaller archive (stocks passing the scanner filters today).
 
+Interest on cash: in the portfolio simulation the capital not invested earns interest day by day, compounding, at the
+USD base rate (yield of 3-month Treasury bills, historical: `rates.parquet` in the archive from Yahoo `^IRX`; if missing,
+Yahoo or FRED `DTB3` at runtime) or at a fixed rate. The equity curve also shows "all in cash at the same rate", the
+minimum the system has to beat.
+
 Limits: companies delisted in the past are still missing (survivorship bias); market cap filters are ignored (no history).
