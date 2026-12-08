@@ -153,8 +153,9 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
     n_bars = 130 if daily_mode else weeks
     rsi = _rsi(wall["Close"], 14).tail(n_bars)
     w = wall.tail(n_bars)
-    fig, (ax, axv, axr) = plt.subplots(3, 1, figsize=(10, 6.2), dpi=100, sharex=True,
-                                       gridspec_kw={"height_ratios": [3.3, 0.9, 1.1], "hspace": 0.06})
+    # stesse proporzioni dei grafici della dashboard: prezzi 400 · volume 90 · RSI 175
+    fig, (ax, axv, axr) = plt.subplots(3, 1, figsize=(10, 7.4), dpi=100, sharex=True,
+                                       gridspec_kw={"height_ratios": [400, 90, 175], "hspace": 0.06})
     bg = "#0b1120"
     fig.patch.set_facecolor(bg)
     for a_ in (ax, axv, axr):
