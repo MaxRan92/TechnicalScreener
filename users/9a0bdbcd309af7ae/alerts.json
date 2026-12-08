@@ -2,7 +2,7 @@
  "alerts": [
   {
    "id": "868590e6",
-   "enabled": true,
+   "enabled": false,
    "email": "ranallimax@gmail.com, paolobosani61@gmail.com",
    "setup": "Long lateral base ready to break out",
    "setup_def": {
@@ -47,7 +47,7 @@
   },
   {
    "id": "e3da54c1",
-   "enabled": true,
+   "enabled": false,
    "email": "ranallimax@gmail.com, paolobosani61@gmail.com",
    "setup": "RSI bullish divergence – weekly",
    "setup_def": {
