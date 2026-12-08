@@ -633,12 +633,10 @@ S: dict[str, tuple[str, str]] = {
                    "Percentili: 5° {p5} · 25° {p25} · mediana {p50} · 75° {p75} · 95° {p95}"),
     "sy.mean_lbl": ("mean", "media"),
     "sy.median_lbl": ("median", "mediana"),
-    "sy.drift_cap": ("Average path of the price after the signal, whatever the exit rules (event study): teal = mean, "
-                     "white = median, band = 25th–75th percentile, grey = random entries. A line above the grey one is the "
-                     "edge of the setup; where it flattens is a natural holding period.",
-                     "Andamento medio del prezzo dopo il segnale, a prescindere dalle regole di uscita (event study): verde "
-                     "= media, bianco = mediana, fascia = 25°–75° percentile, grigio = ingressi a caso. Una linea sopra quella "
-                     "grigia è il vantaggio del setup; dove si appiattisce è una durata naturale del trade."),
+    "sy.drift_cap": ("Event study: price change after the signal, whatever the exit rules. The distance from the grey line is the "
+                     "edge of the setup; where the teal line flattens is a natural holding period.",
+                     "Event study: variazione del prezzo dopo il segnale, a prescindere dalle regole di uscita. La distanza dalla "
+                     "linea grigia è il vantaggio del setup; dove la linea verde si appiattisce è una durata naturale del trade."),
     "sy.drift_cap_bench": ("Amber dotted line: the S&P 500 (SPY) on the same days as the signals.",
                            "Linea arancione tratteggiata: l'S&P 500 (SPY) negli stessi giorni dei segnali."),
     "sy.a_sig": ("Setup signals", "Segnali del setup"),
@@ -728,6 +726,132 @@ S: dict[str, tuple[str, str]] = {
     "sy.c_name": ("System", "Sistema"),
     "sy.c_setup": ("Setup", "Setup"),
     "sy.c_saved": ("Saved", "Salvato"),
+    # ---------------------------------------------------------------- systematic: spiegazioni (ⓘ)
+    "sy.h_setup": ("The setup whose historical signals are tested. A signal is the day (or the week) the setup switches on.",
+                   "Il setup di cui si testano i segnali storici. Un segnale è il giorno (o la settimana) in cui il setup si accende."),
+    "sy.h_dir": ("Long: you buy, you gain if the price rises. Short: you sell short, you gain if the price falls.",
+                 "Long: compri, guadagni se il prezzo sale. Short: vendi allo scoperto, guadagni se il prezzo scende."),
+    "sy.h_entry": ("Next day's open: you buy at the open of the day after the signal (realistic: the signal is known only after "
+                   "the close). Signal day's close: you buy at that day's close (only if you can act just before the close). "
+                   "Break of the signal bar: you buy only if the price goes above the high of the signal day (short: below the low) "
+                   "within the days set; it is a confirmation, and without it there is no trade.",
+                   "Apertura del giorno dopo: compri all'apertura del giorno dopo il segnale (realistico: il segnale si conosce solo "
+                   "dopo la chiusura). Chiusura del giorno del segnale: compri alla chiusura di quel giorno (solo se puoi agire poco "
+                   "prima della chiusura). Rottura della barra del segnale: compri solo se il prezzo supera il massimo del giorno del "
+                   "segnale (short: scende sotto il minimo) entro i giorni indicati; è una conferma, e senza non c'è trade."),
+    "sy.h_entry_valid": ("How many days the stop order stays active. If the price never breaks the level, the trade is not opened.",
+                         "Per quanti giorni resta attivo l'ordine stop. Se il prezzo non rompe il livello, il trade non si apre."),
+    "sy.h_sl": ("Exit at a loss if the price goes against the trade. % from entry: fixed distance. ATR multiple: the ATR (Average "
+                "True Range, 14 days) is the average daily range of the stock, gaps included; a stop at 2 × ATR adapts to how much "
+                "the stock usually moves (wider on volatile stocks, tighter on quiet ones). Beyond the low of the last N days: just "
+                "under the lowest low of the N days up to the signal (short: above the highest high), at most 20.",
+                "Uscita in perdita se il prezzo va contro il trade. % dall'ingresso: distanza fissa. Multiplo di ATR: l'ATR (Average "
+                "True Range, 14 giorni) è l'escursione media giornaliera del titolo, gap compresi; uno stop a 2 × ATR si adatta a "
+                "quanto si muove di solito il titolo (più largo sui titoli nervosi, più stretto su quelli tranquilli). Oltre il minimo "
+                "degli ultimi N giorni: appena sotto il minimo più basso degli N giorni fino al segnale (short: sopra il massimo), "
+                "al massimo 20."),
+    "sy.h_tp": ("Exit at a profit when the price reaches a target. % from entry: fixed distance. Multiple of the risk (R): the risk is "
+                "the distance from entry to stop; 3R with a stop 5% away means +15%. ATR multiple: distance in ATRs (see stop loss).",
+                "Uscita in guadagno quando il prezzo raggiunge un obiettivo. % dall'ingresso: distanza fissa. Multiplo del rischio "
+                "(R): il rischio è la distanza tra ingresso e stop; 3R con uno stop al 5% vuol dire +15%. Multiplo di ATR: distanza "
+                "in ATR (vedi stop loss)."),
+    "sy.h_trail": ("A stop that follows the price: it stays at that distance (in % or ATRs) below the best price reached since the "
+                   "entry (short: above the lowest) and never moves back. It lets winners run and protects part of the gain.",
+                   "Uno stop che segue il prezzo: resta a quella distanza (in % o in ATR) sotto il prezzo migliore raggiunto "
+                   "dall'ingresso (short: sopra il minimo) e non torna mai indietro. Lascia correre i trade buoni e protegge parte del guadagno."),
+    "sy.h_time": ("Close the trade at the close after N days (sessions) or N weeks from the entry, if stop and target have not "
+                  "been hit. With no limit the trade closes after one year at most.",
+                  "Chiude il trade alla chiusura dopo N giorni (sedute) o N settimane dall'ingresso, se stop e target non sono "
+                  "scattati. Senza limite il trade si chiude al più tardi dopo un anno."),
+    "sy.h_v_pct": ("Distance from the entry price, in percent.", "Distanza dal prezzo di ingresso, in percentuale."),
+    "sy.h_v_atr": ("How many ATRs (average daily range of the last 14 days, measured on the signal day).",
+                   "Quanti ATR (escursione media giornaliera degli ultimi 14 giorni, misurata il giorno del segnale)."),
+    "sy.h_v_low": ("How many days before the signal to look for the low (short: the high). At most 20.",
+                   "Quanti giorni prima del segnale guardare per il minimo (short: il massimo). Al massimo 20."),
+    "sy.h_v_r": ("Target as a multiple of the risk (entry–stop distance). Needs a stop loss.",
+                 "Obiettivo come multiplo del rischio (distanza ingresso–stop). Serve uno stop loss."),
+    "sy.h_v_time": ("How many sessions (or weeks) to keep the trade open at most.", "Per quante sedute (o settimane) tenere il trade al massimo."),
+    "sy.h_from": ("Only the signals with a date in this period are tested.", "Si testano solo i segnali con la data in questo periodo."),
+    "sy.h_mode": ("All the signals of the period, or a random sample of N of them. With \"New random draw\" you see how much the "
+                  "results change from one sample to another.",
+                  "Tutti i segnali del periodo, oppure un campione casuale di N. Con «Nuova estrazione» vedi quanto cambiano i "
+                  "risultati da un campione all'altro."),
+    "sy.h_capital": ("Starting capital of the portfolio simulation (equity curve).", "Capitale iniziale della simulazione di portafoglio (curva del capitale)."),
+    "sy.h_maxpos": ("How many trades can be open at the same time. When they are all in use, new signals are skipped.",
+                    "Quanti trade possono essere aperti insieme. Quando sono tutti occupati, i nuovi segnali vengono saltati."),
+    "sy.h_size": ("Share of the capital (at that moment) put in each trade. Size × max positions above 100% means leverage.",
+                  "Quota del capitale (di quel momento) messa in ogni trade. Dimensione × posizioni oltre il 100% vuol dire leva."),
+    "sy.h_k_trades": ("Closed trades in the statistics. Trades still open at the last available price are left out.",
+                      "Trade chiusi considerati nelle statistiche. I trade ancora aperti all'ultimo prezzo disponibile sono esclusi."),
+    "sy.h_k_win": ("Share of trades closed with a profit, after costs.", "Quota di trade chiusi in guadagno, al netto dei costi."),
+    "sy.h_k_mean": ("Average return per trade, after costs. It is what the system makes on average on each trade.",
+                    "Rendimento medio per trade, al netto dei costi. È quanto rende in media ogni trade del sistema."),
+    "sy.h_k_median": ("The trade in the middle: half did better, half worse. Much lower than the average means a few big winners "
+                      "carry the result.",
+                      "Il trade nel mezzo: metà ha fatto meglio, metà peggio. Molto più bassa della media vuol dire che pochi grandi "
+                      "trade vincenti reggono il risultato."),
+    "sy.h_k_pf": ("Sum of the gains ÷ sum of the losses. Above 1 the system makes money; 1.5–2 is good, above 2 very good.",
+                  "Somma dei guadagni ÷ somma delle perdite. Sopra 1 il sistema guadagna; 1,5–2 è buono, sopra 2 molto buono."),
+    "sy.h_k_r": ("Average result in multiples of the initial risk (entry–stop distance). +0.5 R: on average you gain half of what you "
+                 "risk on each trade. Needs a stop loss.",
+                 "Risultato medio in multipli del rischio iniziale (distanza ingresso–stop). +0,5 R: in media guadagni metà di "
+                 "quello che rischi su ogni trade. Serve uno stop loss."),
+    "sy.h_k_avg_win": ("Average return of the winning trades.", "Rendimento medio dei trade in guadagno."),
+    "sy.h_k_avg_loss": ("Average return of the losing trades.", "Rendimento medio dei trade in perdita."),
+    "sy.h_k_payoff": ("Average win ÷ average loss. With 40% winners you need at least 1.5 to make money; with 60%, about 0.7 is enough.",
+                      "Vincita media ÷ perdita media. Con il 40% di vincenti serve almeno 1,5 per guadagnare; con il 60% basta circa 0,7."),
+    "sy.h_k_days": ("Average number of sessions from entry to exit.", "Numero medio di sedute dall'ingresso all'uscita."),
+    "sy.h_k_best": ("The best single trade.", "Il miglior trade singolo."),
+    "sy.h_k_worst": ("The worst single trade. With stops it can still be worse than the stop: a gap fills at the open.",
+                     "Il peggior trade singolo. Anche con lo stop può andare peggio: un gap viene eseguito all'apertura."),
+    "sy.h_k_final": ("Capital at the end of the portfolio simulation (section 4), compounding.",
+                     "Capitale alla fine della simulazione di portafoglio (sezione 4), con interesse composto."),
+    "sy.h_k_cagr": ("Compound annual growth rate: the yearly return that, compounded, turns the starting capital into the final one.",
+                    "Tasso di crescita annuo composto: il rendimento annuo che, composto, trasforma il capitale iniziale in quello finale."),
+    "sy.h_k_dd": ("Largest fall of the capital from a previous peak (on closed trades). It is the worst stretch you would have lived through.",
+                  "Calo più grande del capitale da un massimo precedente (sui trade chiusi). È il periodo peggiore che avresti vissuto."),
+    "sy.h_k_taken": ("Trades the portfolio could take. The others were skipped because all the positions were in use.",
+                     "Trade che il portafoglio ha potuto prendere. Gli altri sono stati saltati perché le posizioni erano tutte occupate."),
+    "sy.h_k_streak": ("Longest run of losing trades in a row (in date order). It tells you how much you must be able to endure.",
+                      "Serie più lunga di trade in perdita di fila (in ordine di data). Ti dice quanto devi saper sopportare."),
+    "sy.h_mc_final": ("Median final capital of the Monte Carlo portfolios: half ended above, half below.",
+                      "Capitale finale mediano dei portafogli Monte Carlo: metà sono finiti sopra, metà sotto."),
+    "sy.h_mc_cagr": ("Median CAGR of the Monte Carlo portfolios.", "CAGR mediano dei portafogli Monte Carlo."),
+    "sy.h_mc_rng": ("90% of the Monte Carlo portfolios had a CAGR in this range. A wide range means the result depends a lot on luck.",
+                    "Il 90% dei portafogli Monte Carlo ha avuto un CAGR in questo intervallo. Un intervallo largo vuol dire che il "
+                    "risultato dipende molto dalla fortuna."),
+    "sy.h_mc_dd": ("Median max drawdown of the Monte Carlo portfolios.", "Drawdown massimo mediano dei portafogli Monte Carlo."),
+    "sy.h_mc_dd_worst": ("The max drawdown that only the worst 5% of the portfolios exceeded: a realistic bad case.",
+                         "Il drawdown massimo superato solo dal 5% peggiore dei portafogli: un caso sfavorevole realistico."),
+    "sy.h_mc_work": ("Median share of capital at work across the Monte Carlo portfolios.", "Quota mediana di capitale al lavoro nei portafogli Monte Carlo."),
+    "sy.h_c_r": ("Result of the trade in multiples of the initial risk (entry–stop distance). −1 = the stop was hit.",
+                 "Risultato del trade in multipli del rischio iniziale (distanza ingresso–stop). −1 = è scattato lo stop."),
+    "sy.h_c_mfe": ("Maximum favourable excursion: the best the trade reached before the exit, in % from the entry.",
+                   "Massima escursione favorevole: il meglio che il trade ha raggiunto prima dell'uscita, in % dall'ingresso."),
+    "sy.h_c_mae": ("Maximum adverse excursion: the worst the trade reached before the exit, in % from the entry.",
+                   "Massima escursione avversa: il peggio che il trade ha raggiunto prima dell'uscita, in % dall'ingresso."),
+    "sy.h_c_reason": ("Why the trade closed: stop loss, take profit, trailing stop, time limit, one year reached, or still open.",
+                      "Perché il trade si è chiuso: stop loss, take profit, trailing stop, limite di tempo, un anno raggiunto, o ancora aperto."),
+    "sy.h_c_days": ("Sessions from entry to exit.", "Sedute dall'ingresso all'uscita."),
+    "sy.h_a_mean": ("Average price change after that many sessions (from the close of the signal day).",
+                    "Variazione media del prezzo dopo quel numero di sedute (dalla chiusura del giorno del segnale)."),
+    "sy.h_a_median": ("Median change after 120 sessions: half above, half below.", "Variazione mediana dopo 120 sedute: metà sopra, metà sotto."),
+    "sy.h_a_trim": ("Average after 120 sessions leaving out the 1% most extreme moves on each side. If it is much lower than the "
+                    "average, a few huge moves (or data errors) push the average up.",
+                    "Media dopo 120 sedute escludendo l'1% dei movimenti più estremi per lato. Se è molto più bassa della media, "
+                    "pochi movimenti enormi (o errori nei dati) alzano la media."),
+    "sy.h_a_up": ("Share of cases higher after 120 sessions.", "Quota di casi più in alto dopo 120 sedute."),
+    "sy.h_a_n": ("How many cases are averaged (at most 20,000 drawn at random).", "Quanti casi sono nella media (al massimo 20.000 estratti a caso)."),
+    "sy.h_opt_metric": ("What the colour of each cell measures: average return per trade, profit factor or share of winners.",
+                        "Cosa misura il colore di ogni cella: rendimento medio per trade, profit factor o quota di vincenti."),
+    "sy.lg_mean": ("Setup signals · mean", "Segnali del setup · media"),
+    "sy.lg_median": ("Setup signals · median", "Segnali del setup · mediana"),
+    "sy.lg_band": ("Setup signals · 25th–75th percentile (half of the cases)", "Segnali del setup · 25°–75° percentile (metà dei casi)"),
+    "sy.lg_ctrl": ("Random entries · mean", "Ingressi a caso · media"),
+    "sy.lg_spy": ("S&P 500 · same days as the signals", "S&P 500 · stessi giorni dei segnali"),
+    "sy.lg_port": ("Portfolio", "Portafoglio"),
+    "sy.lg_mc90": ("Monte Carlo · 90% of the portfolios", "Monte Carlo · 90% dei portafogli"),
+    "sy.lg_mc50": ("Monte Carlo · middle 50%", "Monte Carlo · 50% centrale"),
 }
 
 

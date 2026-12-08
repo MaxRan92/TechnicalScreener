@@ -1304,11 +1304,12 @@ def save_sessions(items: list[dict], msg: str) -> None:
 
 def kp_html(items: list[tuple]) -> None:
     """Riquadri KPI: (etichetta, valore, classe colore[, spiegazione al passaggio del mouse])."""
-    def one(it):
+    def one(i, it):
         a, b, c = it[:3]
-        tip = f' title="{html.escape(it[3])}"' if len(it) > 3 and it[3] else ""
-        return f'<div{tip}><span>{html.escape(a)}{" ⓘ" if tip else ""}</span><b class="{c}">{html.escape(b)}</b></div>'
-    st.html('<div class="tr-kpis">' + "".join(one(it) for it in items) + "</div>")
+        tip = it[3] if len(it) > 3 and it[3] else ""
+        attr = f' data-tip="{html.escape(tip, quote=True)}"' + (' class="tip-r"' if i % 6 >= 4 else "") if tip else ""
+        return f'<div{attr}><span>{html.escape(a)}{"<i>ⓘ</i>" if tip else ""}</span><b class="{c}">{html.escape(b)}</b></div>'
+    st.html('<div class="tr-kpis">' + "".join(one(i, it) for i, it in enumerate(items)) + "</div>")
 
 
 def pick_row(df: pd.DataFrame, key: str, column_config: dict | None = None) -> int | None:
@@ -1942,21 +1943,24 @@ def sy_rules_form() -> None:
     ss = st.session_state
     st.html(ui.section(t("sy.s2")))
     c1, c2, c3 = st.columns([1.2, 2.2, 1.2])
-    c1.segmented_control(t("sy.direction"), ["long", "short"], format_func=lambda x: t(f"sy.{x}"), key="sy_dir")
-    c2.selectbox(t("sy.entry"), ["open", "close", "stop"], format_func=lambda x: t(f"sy.e_{x}"), key="sy_entry")
+    c1.segmented_control(t("sy.direction"), ["long", "short"], format_func=lambda x: t(f"sy.{x}"), key="sy_dir",
+                         help=t("sy.h_dir"))
+    c2.selectbox(t("sy.entry"), ["open", "close", "stop"], format_func=lambda x: t(f"sy.e_{x}"), key="sy_entry",
+                 help=t("sy.h_entry"))
     if ss["sy_entry"] == "stop":
-        c3.number_input(t("sy.entry_valid"), 1, 20, step=1, key="sy_entry_valid")
+        c3.number_input(t("sy.entry_valid"), 1, 20, step=1, key="sy_entry_valid", help=t("sy.h_entry_valid"))
 
     def pair(col, kind, opts, label, vlabel):
         a, b = col.columns([1.7, 1])
         typ = a.selectbox(label, opts, format_func=lambda x: t("sy.none") if x == "none" else t(f"sy.{kind}_{x}"),
-                          key=f"sy_{kind if kind != 'tr' else 'trail'}_type")
+                          key=f"sy_{kind if kind != 'tr' else 'trail'}_type",
+                          help=t({"sl": "sy.h_sl", "tp": "sy.h_tp", "tr": "sy.h_trail"}[kind]))
         if typ != "none":
             name = kind if kind != "tr" else "trail"
             step = 1.0 if (name == "sl" and typ == "low") else 0.5
             b.number_input(vlabel(typ), min_value=0.1 if step != 1.0 else 1.0,
                            max_value=float(systematic.PRE + 1) if step == 1.0 else 500.0, step=step,
-                           key=f"sy_{name}_{typ}")
+                           key=f"sy_{name}_{typ}", help=t(f"sy.h_v_{typ}"))
 
     vl = lambda typ: {"pct": t("sy.v_pct"), "atr": t("sy.v_atr"), "low": t("sy.v_low"), "r": t("sy.v_r")}[typ]
     c1, c2, c3 = st.columns(3)
@@ -1965,9 +1969,11 @@ def sy_rules_form() -> None:
     pair(c3, "tr", ["none", "pct", "atr"], t("sy.trail"), vl)
     c1, c2, c3 = st.columns(3)
     a, b = c1.columns([1.7, 1])
-    a.selectbox(t("sy.time"), ["none", "d", "w"], format_func=lambda x: t(f"sy.t_{x}"), key="sy_time_unit")
+    a.selectbox(t("sy.time"), ["none", "d", "w"], format_func=lambda x: t(f"sy.t_{x}"), key="sy_time_unit",
+                help=t("sy.h_time"))
     if ss["sy_time_unit"] != "none":
-        b.number_input(t("sy.v_time"), 1, 250 if ss["sy_time_unit"] == "d" else 52, step=1, key=f"sy_time_{ss['sy_time_unit']}")
+        b.number_input(t("sy.v_time"), 1, 250 if ss["sy_time_unit"] == "d" else 52, step=1, key=f"sy_time_{ss['sy_time_unit']}",
+                       help=t("sy.h_v_time"))
     c2.number_input(t("sy.cost"), 0.0, 5.0, step=0.05, format="%.2f", key="sy_cost", help=t("sy.cost_help"))
     c3.checkbox(t("sy.one"), key="sy_one", help=t("sy.one_help"))
     if ss["sy_tp_type"] == "r" and ss["sy_sl_type"] == "none":
@@ -1980,11 +1986,12 @@ def sy_sample_form() -> dict:
     st.html(ui.section(t("sy.s3")))
     c1, c2, c3, c4, c5 = st.columns([1.2, 1.2, 2, 1.2, 1.2], vertical_alignment="bottom")
     lo, hi = pd.Timestamp("1999-01-01").date(), pd.Timestamp.today().date()
-    c1.date_input(t("sy.from"), min_value=lo, max_value=hi, key="sy_from", format="YYYY-MM-DD")
-    c2.date_input(t("sy.to"), min_value=lo, max_value=hi, key="sy_to", format="YYYY-MM-DD")
-    c3.segmented_control(t("sy.mode"), ["all", "random"], format_func=lambda x: t(f"sy.m_{x}"), key="sy_mode")
+    c1.date_input(t("sy.from"), min_value=lo, max_value=hi, key="sy_from", format="YYYY-MM-DD", help=t("sy.h_from"))
+    c2.date_input(t("sy.to"), min_value=lo, max_value=hi, key="sy_to", format="YYYY-MM-DD", help=t("sy.h_from"))
+    c3.segmented_control(t("sy.mode"), ["all", "random"], format_func=lambda x: t(f"sy.m_{x}"), key="sy_mode",
+                         help=t("sy.h_mode"))
     if ss["sy_mode"] == "random":
-        c4.number_input(t("sy.n"), 10, 20_000, step=10, key="sy_n")
+        c4.number_input(t("sy.n"), 10, 20_000, step=10, key="sy_n", help=t("sy.h_mode"))
         if c5.button("🎲 " + t("sy.redraw"), key="sy_redraw", width="stretch"):
             ss["sy_seed"] = int(ss.get("sy_seed", 0)) + 1
     return {"from": sy_day(ss["sy_from"]), "to": sy_day(ss["sy_to"]), "mode": ss["sy_mode"] or "all",
@@ -1995,9 +2002,9 @@ def sy_port_form() -> dict:
     ss = st.session_state
     st.html(ui.section(t("sy.s4")))
     c1, c2, c3 = st.columns(3)
-    c1.number_input(t("sy.capital"), 1_000, 100_000_000, step=1_000, key="sy_capital")
-    c2.number_input(t("sy.maxpos"), 1, 100, step=1, key="sy_maxpos")
-    c3.number_input(t("sy.size"), 1.0, 100.0, step=1.0, key="sy_size")
+    c1.number_input(t("sy.capital"), 1_000, 100_000_000, step=1_000, key="sy_capital", help=t("sy.h_capital"))
+    c2.number_input(t("sy.maxpos"), 1, 100, step=1, key="sy_maxpos", help=t("sy.h_maxpos"))
+    c3.number_input(t("sy.size"), 1.0, 100.0, step=1.0, key="sy_size", help=t("sy.h_size"))
     st.caption(t("sy.port_help"))
     lev = ss["sy_size"] / 100 * ss["sy_maxpos"]
     if lev > 1.0001:
@@ -2007,16 +2014,19 @@ def sy_port_form() -> dict:
 
 def sy_kpis(b: dict) -> None:
     s_, p_ = b["stats"], b["port"]
-    kp_html([(t("sy.k_trades"), f"{s_['n']:,}", ""), (t("sy.k_win"), _pct(s_["win"], 1, False), ""),
-             (t("sy.k_mean"), _pct(s_["mean"], 2), _cls(s_["mean"])), (t("sy.k_median"), _pct(s_["median"], 2), _cls(s_["median"])),
-             (t("sy.k_pf"), _num(s_["pf"]), _cls(s_["pf"] - 1 if np.isfinite(s_["pf"]) else 1)),
-             (t("sy.k_r"), _num(s_["mean_r"], "{:+.2f}"), _cls(s_["mean_r"]))])
-    kp_html([(t("sy.k_avg_win"), _pct(s_["avg_win"]), "pos"), (t("sy.k_avg_loss"), _pct(s_["avg_loss"]), "neg"),
-             (t("sy.k_payoff"), _num(s_["payoff"]), ""), (t("sy.k_days"), _num(s_["bars"], "{:.0f}"), ""),
-             (t("sy.k_best"), _pct(s_["best"]), "pos"), (t("sy.k_worst"), _pct(s_["worst"]), "neg")])
-    kp_html([(t("sy.k_final"), f"${p_['final']:,.0f}", _cls(p_["ret"])), (t("sy.k_cagr"), _pct(p_["cagr"]), _cls(p_["cagr"])),
-             (t("sy.k_dd"), _pct(p_["dd"]), "neg" if p_["dd"] < 0 else ""), (t("sy.k_work"), _pct(p_["exposure"], 0, False), "", t("sy.work_help")),
-             (t("sy.k_taken"), f"{p_['taken']:,}", ""), (t("sy.k_streak"), f"{s_['streak']}", "")])
+    h = lambda k: t(f"sy.h_k_{k}")
+    kp_html([(t("sy.k_trades"), f"{s_['n']:,}", "", h("trades")), (t("sy.k_win"), _pct(s_["win"], 1, False), "", h("win")),
+             (t("sy.k_mean"), _pct(s_["mean"], 2), _cls(s_["mean"]), h("mean")),
+             (t("sy.k_median"), _pct(s_["median"], 2), _cls(s_["median"]), h("median")),
+             (t("sy.k_pf"), _num(s_["pf"]), _cls(s_["pf"] - 1 if np.isfinite(s_["pf"]) else 1), h("pf")),
+             (t("sy.k_r"), _num(s_["mean_r"], "{:+.2f}"), _cls(s_["mean_r"]), h("r"))])
+    kp_html([(t("sy.k_avg_win"), _pct(s_["avg_win"]), "pos", h("avg_win")), (t("sy.k_avg_loss"), _pct(s_["avg_loss"]), "neg", h("avg_loss")),
+             (t("sy.k_payoff"), _num(s_["payoff"]), "", h("payoff")), (t("sy.k_days"), _num(s_["bars"], "{:.0f}"), "", h("days")),
+             (t("sy.k_best"), _pct(s_["best"]), "pos", h("best")), (t("sy.k_worst"), _pct(s_["worst"]), "neg", h("worst"))])
+    kp_html([(t("sy.k_final"), f"${p_['final']:,.0f}", _cls(p_["ret"]), h("final")), (t("sy.k_cagr"), _pct(p_["cagr"]), _cls(p_["cagr"]), h("cagr")),
+             (t("sy.k_dd"), _pct(p_["dd"]), "neg" if p_["dd"] < 0 else "", h("dd")),
+             (t("sy.k_work"), _pct(p_["exposure"], 0, False), "", t("sy.work_help")),
+             (t("sy.k_taken"), f"{p_['taken']:,}", "", h("taken")), (t("sy.k_streak"), f"{s_['streak']}", "", h("streak"))])
     c = b["ctrl_stats"]
     if c.get("n", 0) >= 20:
         st.markdown(t("sy.edge", m=_pct(c["mean"], 2), w=_pct(c["win"], 1, False), e=_pct(s_["mean"] - c["mean"], 2),
@@ -2073,8 +2083,10 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
                 x=alt.X("date:T", title=None, axis=XDATE), y=yax,
                 tooltip=[alt.Tooltip("date:T"), alt.Tooltip("equity:Q", format="$,.0f")]))
             _show(alt.layer(*layers), 280)
+            lg = [("line", "#2dd4bf", t("sy.lg_port"))]
             if band is not None and len(band):
-                st.caption(t("sy.band_legend", n=mc.get("n", 0)))
+                lg += [("band", "#14b8a6", t("sy.lg_mc90")), ("band2", "#14b8a6", t("sy.lg_mc50"))]
+            st.html(ui.legend(lg))
             dd = alt.Chart(cv).mark_area(color="#ef4444", opacity=.45).encode(
                 x=alt.X("date:T", title=None, axis=XDATE), y=alt.Y("dd:Q", title=t("sy.ax_dd"), axis=alt.Axis(format="%")))
             _show(dd, 100)
@@ -2092,11 +2104,13 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
             if runs is not None and len(runs):
                 st.html(ui.section(t("sy.mc_title", n=mc["n"])))
                 q = lambda c, x: float(np.percentile(runs[c], x))
-                kp_html([(t("sy.mc_final"), f"${q('final', 50):,.0f}", _cls(q("final", 50) - float(st.session_state["sy_capital"]))),
-                         (t("sy.mc_cagr"), _pct(q("cagr", 50)), _cls(q("cagr", 50))),
-                         (t("sy.mc_cagr_rng"), f"{q('cagr', 5):+.1%} / {q('cagr', 95):+.1%}", ""),
-                         (t("sy.mc_dd"), _pct(q("dd", 50)), "neg"), (t("sy.mc_dd_worst"), _pct(q("dd", 5)), "neg"),
-                         (t("sy.mc_work"), _pct(q("exposure", 50), 0, False), "")])
+                kp_html([(t("sy.mc_final"), f"${q('final', 50):,.0f}", _cls(q("final", 50) - float(st.session_state["sy_capital"])),
+                          t("sy.h_mc_final")),
+                         (t("sy.mc_cagr"), _pct(q("cagr", 50)), _cls(q("cagr", 50)), t("sy.h_mc_cagr")),
+                         (t("sy.mc_cagr_rng"), f"{q('cagr', 5):+.1%} / {q('cagr', 95):+.1%}", "", t("sy.h_mc_rng")),
+                         (t("sy.mc_dd"), _pct(q("dd", 50)), "neg", t("sy.h_mc_dd")),
+                         (t("sy.mc_dd_worst"), _pct(q("dd", 5)), "neg", t("sy.h_mc_dd_worst")),
+                         (t("sy.mc_work"), _pct(q("exposure", 50), 0, False), "", t("sy.h_mc_work"))])
                 same = q("final", 95) - q("final", 5) < 0.005 * float(st.session_state["sy_capital"])
                 st.caption(t("sy.mc_same", n=mc["n"]) if same else t("sy.mc_cap", n=mc["n"], t=_pct(mc["ties"], 0, False)))
     with tabs[2]:
@@ -2115,7 +2129,12 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
                 layers += alt.Chart(bdr).mark_line(color="#f59e0b", strokeWidth=1.5, strokeDash=[2, 3]).encode(x="bar:Q", y="mean:Q")
             zero = alt.Chart(pd.DataFrame({"y": [0]})).mark_rule(color="#e2e8f0", opacity=.4).encode(y="y:Q")
             _show(layers + zero, 300)
-            st.caption(t("sy.drift_cap") + (" " + t("sy.drift_cap_bench") if bdr is not None else ""))
+            lg = [("line", "#2dd4bf", t("sy.lg_mean")), ("dash", "#e2e8f0", t("sy.lg_median")),
+                  ("band", "#14b8a6", t("sy.lg_band")), ("line", "#94a3b8", t("sy.lg_ctrl"))]
+            if bdr is not None:
+                lg.append(("dot", "#f59e0b", t("sy.lg_spy")))
+            st.html(ui.legend(lg))
+            st.caption(t("sy.drift_cap"))
             sy_after_table(aft)
     with tabs[3]:
         yr = b["years"]
@@ -2161,6 +2180,7 @@ def sy_charts(b: dict, d: Path, ver: str, rules: dict, sample: dict, setup_name:
         tp_mode = c1.segmented_control(t("sy.opt_tp"), ["pct", "r"], format_func=lambda x: "%" if x == "pct" else "R",
                                        key="sy_opt_tp", default="pct") or "pct"
         metric = c2.segmented_control(t("sy.opt_metric"), ["mean", "pf", "win"], key="sy_opt_metric", default="mean",
+                                      help=t("sy.h_opt_metric"),
                                       format_func=lambda x: {"mean": t("sy.k_mean"), "pf": t("sy.k_pf"), "win": t("sy.k_win")}[x]) or "mean"
         sls = (0.0, 0.03, 0.05, 0.08, 0.10, 0.15, 0.20)
         tps = (0.0, 0.05, 0.10, 0.15, 0.20, 0.30, 0.50) if tp_mode == "pct" else (0.0, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0)
@@ -2209,7 +2229,10 @@ def sy_after_table(aft: dict) -> None:
     if not data_:
         return
     df = pd.DataFrame(data_)
-    pctc = {c: st.column_config.NumberColumn(format="percent") for c in df.columns if c not in ("", "N")}
+    helps = {t("sy.a_median"): t("sy.h_a_median"), t("sy.a_trim"): t("sy.h_a_trim"), t("sy.a_up"): t("sy.h_a_up")}
+    pctc = {c: st.column_config.NumberColumn(format="percent", help=helps.get(c, t("sy.h_a_mean")))
+            for c in df.columns if c not in ("", "N")}
+    pctc["N"] = st.column_config.NumberColumn(help=t("sy.h_a_n"))
     st.dataframe(df, hide_index=True, width="stretch", column_config=pctc)
     if not (aft.get("bench_sig") or {}).get(120, {}).get("n"):
         st.caption(t("sy.a_no_bench"))
@@ -2238,8 +2261,12 @@ def sy_trades(tr: pd.DataFrame, setup_name: str) -> None:
         t("sy.c_ret"): v["ret"] * 100, "R": v["r"], t("sy.c_days"): v["bars"],
         "MFE %": v["mfe"] * 100, "MAE %": v["mae"] * 100})
     cc = {t("sy.c_entry"): st.column_config.NumberColumn(format="%.2f"), t("sy.c_exit"): st.column_config.NumberColumn(format="%.2f"),
-          t("sy.c_ret"): st.column_config.NumberColumn(format="%+.2f"), "R": st.column_config.NumberColumn(format="%+.2f"),
-          "MFE %": st.column_config.NumberColumn(format="%.1f"), "MAE %": st.column_config.NumberColumn(format="%.1f")}
+          t("sy.c_ret"): st.column_config.NumberColumn(format="%+.2f"),
+          "R": st.column_config.NumberColumn(format="%+.2f", help=t("sy.h_c_r")),
+          "MFE %": st.column_config.NumberColumn(format="%.1f", help=t("sy.h_c_mfe")),
+          "MAE %": st.column_config.NumberColumn(format="%.1f", help=t("sy.h_c_mae")),
+          t("sy.c_reason"): st.column_config.TextColumn(help=t("sy.h_c_reason")),
+          t("sy.c_days"): st.column_config.NumberColumn(help=t("sy.h_c_days"))}
     i = pick_row(df, "sy_tbl_trades", cc)
     c1, c2 = st.columns([4, 1], vertical_alignment="center")
     c1.caption(t("sy.trades_hint"))
@@ -2375,7 +2402,7 @@ with tab_sys:
         st.html(ui.section(t("sy.s1")))
         if st.session_state.get("sy_setup") not in names:
             st.session_state["sy_setup"] = OPEN
-        sy_name = st.selectbox(t("sy.setup"), names, key="sy_setup")
+        sy_name = st.selectbox(t("sy.setup"), names, key="sy_setup", help=t("sy.h_setup"))
         sy_setup = setups_by_name[sy_name]
         st.caption(t(f"sy.freq_{systematic.eval_freq(sy_setup)}") + " " + t("sy.bias"))
         sy_key = systematic.setup_key(sy_setup)
