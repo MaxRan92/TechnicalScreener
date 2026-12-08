@@ -275,7 +275,7 @@ function build() {
 
 function chartHeight() {
   if (full) return Math.max(300, window.innerHeight - 46 - 50 - 2);
-  return 430 + (ind.vol ? 70 : 0) + (ind.rsi ? 95 : 0);
+  return 400 + (ind.vol ? 90 : 0) + (ind.rsi ? 175 : 0);
 }
 
 let managed = [], rsiLines = [];
@@ -303,12 +303,12 @@ function applyIndicators() {
     managed.push({ pane: "candle_pane", name: "EMA" });
   }
   if (ind.vol) {
-    const id = chart.createIndicator({ name: "VOL", calcParams: [] }, false, { height: 70 });
+    const id = chart.createIndicator({ name: "VOL", calcParams: [] }, false, { height: 90 });
     managed.push({ pane: id, name: "VOL" });
   }
   if (ind.rsi) {
     const id = chart.createIndicator({ name: "RSI", precision: 1, calcParams: [14], styles: indStyles([{ color: "#a78bfa", size: 1.4 }]) },
-      false, { height: 95 });
+      false, { height: 175 });
     managed.push({ pane: id, name: "RSI" });
     [70, 30].forEach(v => {
       const oid = chart.createOverlay({ name: "horizontalStraightLine", points: [{ timestamp: ep.candles[0][0], value: v }], lock: true,

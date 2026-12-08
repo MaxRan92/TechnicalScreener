@@ -131,7 +131,7 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
 def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str = "W", *,
                   intraday: pd.DataFrame | None = None, live: bool = False, updated: str = "",
                   drawings: list[dict] | None = None, note: str = "", context: str | None = None,
-                  subtitle: str = "", height: int = 480, key: str = "chart", status: dict | None = None,
+                  subtitle: str = "", height: int = 400, key: str = "chart", status: dict | None = None,
                   prefs: dict | None = None, dirty: bool = False, in_watchlist: bool = False):
     """Mostra il grafico (height = altezza dell'area prezzi; i pannelli indicatori si aggiungono sotto).
     Il timeframe si sceglie con i pulsanti nella barra del grafico (evento "tf").

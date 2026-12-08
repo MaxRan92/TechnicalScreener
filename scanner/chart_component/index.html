@@ -456,7 +456,7 @@ function checkStatus(st) {
 // ------------------------------------------------------------------ Indicatori
 const SMA_COLORS = ["#f59e0b", "#3b82f6", "#a855f7"];
 const EMA_COLOR = "#e879f9", RSI_COLOR = "#a78bfa";
-const PANE_H = { VOL: 70, RSI: 95, MACD: 95 };
+const PANE_H = { VOL: 90, RSI: 175, MACD: 130 };   // prezzi : volume : RSI ≈ 4,4 : 1 : 2
 let prefs = null, prefsJson = "", prefsDirty = false, prefsTimer = null, managed = [], levelIds = [];
 let rsiPaneId = null, paneOf = {};    // disegni sul pannello RSI (es. linea della divergenza)
 
@@ -525,7 +525,7 @@ function isFull() { return full; }
 function setHeight(extra) {
   lastExtra = extra;
   const el = document.getElementById("chart");
-  const base = (args && args.height) || 480;          // altezza dell'area prezzi
+  const base = (args && args.height) || 400;          // altezza dell'area prezzi
   const tools = document.getElementById("tools");
   if (isFull()) {                                     // schermo intero: tutto lo spazio sotto la barra
     el.style.height = (window.innerHeight - 43) + "px";
