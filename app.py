@@ -2190,11 +2190,23 @@ def sy_trades(tr: pd.DataFrame, setup_name: str) -> None:
         return
     days_ = daily.index.values.astype("datetime64[D]").astype(np.int64)
     end = min(len(daily), int(np.searchsorted(days_, int(row["exit_day"]))) + 60)
-    start = max(0, int(np.searchsorted(days_, int(row["entry_day"]))) - 180)    # il grafico si apre sul trade
-    win = daily.iloc[start:end]
+    i_sig = int(np.searchsorted(days_, int(row["sig_day"])))
+    i_in = int(np.searchsorted(days_, int(row["entry_day"])))
+    win = daily.iloc[:end]                  # tutta la storia: l'RSI del grafico è lo stesso usato dal setup
+    setup_ = setups_by_name.get(setup_name)
+    ov = None
+    try:                                    # il setup ricalcolato al giorno del segnale: divergenza, base o canale
+        ov = compute_overlay(daily.iloc[:i_sig + 1], setup_) if setup_ else None
+    except Exception:
+        ov = None
+    view = daily.index[max(0, i_in - 120)]
+    if ov is not None:
+        first = getattr(ov, "t1", None) or getattr(ov, "start", None)
+        if first is not None:
+            view = min(view, pd.Timestamp(first) - pd.Timedelta(days=60))
     ms = lambda dd: int(pd.Timestamp(int(dd), unit="D").value // 1_000_000)
     long_ = (st.session_state["sy_dir"] or "long") == "long"
-    drw = []
+    drw = chart_widget.auto_overlays(win, ov) if ov is not None else []
     for val, color in ((row["stop0_px"], "#ef4444"), (row["tp0_px"], "#22c55e"), (row["entry_px"], "#e2e8f0")):
         if val is not None and np.isfinite(val):
             drw.append({"name": "segment", "points": [{"timestamp": ms(row["entry_day"]), "value": float(val)},
@@ -2209,11 +2221,20 @@ def sy_trades(tr: pd.DataFrame, setup_name: str) -> None:
                                "text": {"color": "#0b1120", "backgroundColor": color, "borderColor": color, "size": 11, "weight": 700}}})
     st.html(ui.section(t("sy.trade_title", sym=sym, side=t("sy.long") if long_ else t("sy.short"), a=sy_date(row["entry_day"]),
                          b=sy_date(row["exit_day"]), r=_pct(row["ret"]))))
+    if isinstance(ov, ind.Divergence):
+        wk = ov.timeframe == "W"
+        gap = (pd.Timestamp(ov.t2) - pd.Timestamp(ov.t1)).days // 7 if wk else int(np.searchsorted(days_, sy_day(ov.t2)) - np.searchsorted(days_, sy_day(ov.t1)))
+        st.caption(t("sy.div_info", d1=sy_iso(sy_day(ov.t1)), p1=f"{ov.p1:,.2f}", r1=f"{ov.r1:.0f}", d2=sy_iso(sy_day(ov.t2)),
+                     p2=f"{ov.p2:,.2f}", chg=_pct(ov.p2 / ov.p1 - 1), r2=f"{ov.r2:.0f}",
+                     gap=t("sy.div_weeks", n=gap) if wk else t("sy.div_days", n=gap)))
     note = f"Systematic · {setup_name} · {sym} {sy_date(row['entry_day'])} → {sy_date(row['exit_day'])} · {row['ret']:+.1%}"
     tf_key = "tf_sy_chart"
-    ev = chart_widget.drawing_chart(win, sym, timeframe=st.session_state.get(tf_key, "D"), drawings=drw, note=note,
-                                    key="sy_chart", prefs=chart_prefs(), status=st.session_state.get("_save_status"),
-                                    subtitle=symbol_name(sym))
+    if st.session_state.get("sy_chart_setup") != setup_name:        # nuovo setup: si riparte dal suo timeframe
+        st.session_state["sy_chart_setup"] = setup_name
+        st.session_state[tf_key] = default_tf(setup_)
+    ev = chart_widget.drawing_chart(win, sym, timeframe=st.session_state.get(tf_key, default_tf(setup_)), drawings=drw,
+                                    note=note, key="sy_chart", prefs=chart_prefs(), status=st.session_state.get("_save_status"),
+                                    subtitle=symbol_name(sym), view_from=view)
     if ev and ev.get("action") == "save_drawings":      # qui i disegni sono il trade: vanno in Grafici salvati
         ev = {**ev, "action": "save_gallery"}
     if ev and ev.get("action") in ("save_gallery", "prefs", "watch", "tf"):

@@ -136,8 +136,10 @@ def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str
                   intraday: pd.DataFrame | None = None, live: bool = False, updated: str = "",
                   drawings: list[dict] | None = None, note: str = "", context: str | None = None,
                   subtitle: str = "", height: int = 400, key: str = "chart", status: dict | None = None,
-                  prefs: dict | None = None, dirty: bool = False, in_watchlist: bool = False):
+                  prefs: dict | None = None, dirty: bool = False, in_watchlist: bool = False,
+                  view_from: pd.Timestamp | None = None):
     """Mostra il grafico (height = altezza dell'area prezzi; i pannelli indicatori si aggiungono sotto).
+    view_from: il grafico si apre mostrando da quella data in poi (altrimenti le ultime barre).
     Il timeframe si sceglie con i pulsanti nella barra del grafico (evento "tf").
     Ritorna l'ultima azione del grafico: save_drawings, save_gallery, prefs, tf o watch (oppure None)."""
     notice = ""
@@ -161,7 +163,7 @@ def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str
         sub = t("chart.sub", tf=t(f"tf.{tf}"), d=when.strftime("%Y-%m-%d %H:%M") if tf in INTRADAY else when.date(),
                 c=f"{last[4]:.2f}")
     return _get_component()(
-        candles=cs, overlays=ovs, symbol=symbol, timeframe=tf, subtitle=sub, note=note, live=live,
+        candles=cs, overlays=ovs, view_from=_ms(view_from) if view_from is not None else None, symbol=symbol, timeframe=tf, subtitle=sub, note=note, live=live,
         context=context, height=height, log=True, status=status, prefs=prefs, lang=lang, dirty=dirty,
         notice=notice, in_watchlist=in_watchlist,
         # stesso titolo/timeframe/lingua: il grafico NON si ricrea, riceve solo le candele nuove

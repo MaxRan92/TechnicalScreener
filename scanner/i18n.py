@@ -673,6 +673,12 @@ S: dict[str, tuple[str, str]] = {
     "sy.csv": ("Download trades (CSV)", "Scarica i trade (CSV)"),
     "sy.trade_title": ("{sym} · {side} {a} → {b} · {r}", "{sym} · {side} {a} → {b} · {r}"),
     "sy.no_chart": ("No price history for this stock.", "Nessuno storico prezzi per questo titolo."),
+    "sy.div_info": ("Divergence found by the setup at the signal: 1st low {d1} at {p1} (RSI {r1}) → 2nd low {d2} at {p2} "
+                    "({chg}, RSI {r2}), {gap} apart. Yellow lines on the price and on the RSI.",
+                    "Divergenza trovata dal setup al segnale: 1° minimo {d1} a {p1} (RSI {r1}) → 2° minimo {d2} a {p2} "
+                    "({chg}, RSI {r2}), a {gap} di distanza. Linee gialle sul prezzo e sull'RSI."),
+    "sy.div_weeks": ("{n} weeks", "{n} settimane"),
+    "sy.div_days": ("{n} sessions", "{n} sedute"),
     "sy.save_title": ("Save this system", "Salva questo sistema"),
     "sy.save_name": ("Name", "Nome"),
     "sy.save_btn": ("Save system", "Salva sistema"),
