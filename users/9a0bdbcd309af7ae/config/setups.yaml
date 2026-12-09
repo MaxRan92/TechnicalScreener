@@ -348,7 +348,7 @@ setups:
   sort_by: div_age
   sort_ascending: true
   enabled: false
-- name: RSI bullish divergence – weekly - RSI < 30
+- name: RSI bullish divergence – weekly - RSI<30
   description: 'After a decline, price makes a lower low (at least 5% lower) while
     the 14-week RSI makes a clearly higher low (first low in oversold territory, RSI
     ≤ 40). Both trendlines are clean: price and RSI don''t break below their line
