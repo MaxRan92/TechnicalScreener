@@ -120,6 +120,19 @@ _TH = {
         'fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-linejoin="round"/>'
         '<path d="M92 102 L162 98" stroke="#facc15" stroke-width="1.4"/>'
         '<path d="M0 101 H260" stroke="#facc15" stroke-width=".8" stroke-dasharray="3 3" opacity=".6"/>'),
+    "rsi_divergence_3": (
+        '<path d="M8 10 L24 20 L34 16 L50 34 L62 28 L74 46 L84 40 L96 56 L108 50 L118 46 L130 61 L142 54 L156 58 '
+        'L168 64 L176 60 L186 54 L200 40 L214 30 L230 22 L250 14" fill="none" stroke="#e2e8f0" stroke-width="1.8" '
+        'stroke-linejoin="round" stroke-linecap="round"/>'
+        '<path d="M96 56 L170 66" stroke="#facc15" stroke-width="1.4"/>'
+        '<circle cx="96" cy="56" r="4" fill="none" stroke="#facc15" stroke-width="1.4"/>'
+        '<circle cx="130" cy="61" r="4" fill="none" stroke="#facc15" stroke-width="1.4"/>'
+        '<circle cx="168" cy="64" r="4" fill="none" stroke="#facc15" stroke-width="1.4"/>'
+        '<path d="M0 74 H260" stroke="#1f2a3d" stroke-width="1"/>'
+        '<path d="M8 80 L30 86 L50 96 L70 92 L92 102 L104 96 L116 92 L130 100 L144 93 L160 99 L170 96 L186 88 L210 82 '
+        'L250 78" fill="none" stroke="#a78bfa" stroke-width="1.6" stroke-linejoin="round"/>'
+        '<path d="M92 102 L162 98" stroke="#facc15" stroke-width="1.4"/>'
+        '<path d="M0 101 H260" stroke="#facc15" stroke-width=".8" stroke-dasharray="3 3" opacity=".6"/>'),
     "volatility_contraction": (
         '<path d="M10 60 L30 20 L50 92 L72 30 L94 84 L116 40 L136 74 L156 48 L174 66 L190 54 L204 62 L216 56 L228 60 L238 57 L250 30" '
         'fill="none" stroke="#e2e8f0" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"/>'
@@ -175,11 +188,20 @@ def _as_img(svg: str, alt: str) -> str:
     return f'<img src="{uri}" alt="{html.escape(alt)}" style="width:100%;display:block">'
 
 
-_TH_KEYS = set(k for k in _TH if k)
+_TH_KEYS = set(k for k in _TH if k and k != "rsi_divergence_3")
+
+
+def _th_key(setup: dict) -> str | None:
+    """Chiave del disegno: il tipo principale, con la variante a 3 punti per la divergenza RSI."""
+    mt = main_type(setup)
+    if mt == "rsi_divergence" and any(c.get("type") == "rsi_divergence" and str((c.get("params") or {}).get("points", "2")) == "3"
+                                      for c in setup.get("conditions", [])):
+        return "rsi_divergence_3"
+    return mt
 
 
 def thumbnail(setup: dict) -> str:
-    body = _TH.get(main_type(setup), _TH[None])
+    body = _TH.get(_th_key(setup), _TH[None])
     return _as_img(f'<svg width="260" height="110" viewBox="0 0 260 110">{body}</svg>', "Pattern")
 
 
@@ -215,7 +237,7 @@ def _illustration_svg(setup: dict) -> str:
                 '<text x="14" y="34" fill="#e2e8f0" font-size="12">52-week high</text>'
                 '<text x="470" y="80" fill="#f59e0b" font-size="12" font-weight="700">Upper line</text>'
                 '<text x="470" y="170" fill="#2dd4bf" font-size="12" font-weight="700">Lower line</text></svg>')
-    return f'<svg width="260" height="110" viewBox="0 0 260 110">{_TH.get(mt, _TH[None])}</svg>'
+    return f'<svg width="260" height="110" viewBox="0 0 260 110">{_TH.get(_th_key(setup), _TH[None])}</svg>'
 
 
 # --------------------------------------------------------------------------- specifiche

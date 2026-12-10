@@ -237,6 +237,118 @@ def chart_exits(closed: pd.DataFrame, s: dict) -> io.BytesIO | None:
     return _png(fig)
 
 
+# --------------------------------------------------------------------------- disegno del pattern (vettoriale)
+# I disegni della libreria sono SVG pensati per il tema scuro: qui diventano un disegno reportlab su fondo chiaro.
+_LIGHT = {"#e2e8f0": "#1e293b", "#facc15": "#ca8a04", "#1f2a3d": "#cbd5e1", "#2dd4bf": "#0d9488", "#a78bfa": "#7c3aed",
+          "#22c55e": "#16a34a", "#26a69a": "#14b8a6"}
+
+
+def _path_points(d: str):
+    """Comandi SVG assoluti M, L, H, V, C, Z → lista di (comando, punti)."""
+    import re
+    tok = re.findall(r"[MLHVCZ]|-?\d*\.?\d+(?:e-?\d+)?", d)
+    out, i, cmd, x, y = [], 0, None, 0.0, 0.0
+    while i < len(tok):
+        if tok[i] in "MLHVCZ":
+            cmd = tok[i]
+            i += 1
+            if cmd == "Z":
+                out.append(("Z", []))
+                continue
+        if cmd in ("M", "L"):
+            x, y = float(tok[i]), float(tok[i + 1])
+            out.append((cmd, [(x, y)]))
+            i += 2
+            cmd = "L" if cmd == "M" else cmd
+        elif cmd == "H":
+            x = float(tok[i])
+            out.append(("L", [(x, y)]))
+            i += 1
+        elif cmd == "V":
+            y = float(tok[i])
+            out.append(("L", [(x, y)]))
+            i += 1
+        elif cmd == "C":
+            pts = [(float(tok[i + k]), float(tok[i + k + 1])) for k in (0, 2, 4)]
+            x, y = pts[-1]
+            out.append(("C", pts))
+            i += 6
+        else:
+            i += 1
+    return out
+
+
+def pattern_drawing(svg: str, width: float, bold: str, regular: str):
+    """SVG semplice (path, rect, circle, text) → Drawing reportlab, scalato a 'width' punti, con fondo chiaro."""
+    import xml.etree.ElementTree as ET
+    from reportlab.graphics.shapes import Circle, Drawing, Group, Path, Rect, String
+    from reportlab.lib import colors
+
+    root = ET.fromstring(svg)
+    vb = [float(v) for v in (root.get("viewBox") or f"0 0 {root.get('width')} {root.get('height')}").split()]
+    W0, H0 = vb[2], vb[3]
+    k = width / W0
+
+    def col(v):
+        if not v or v == "none":
+            return None
+        return colors.HexColor(_LIGHT.get(v.lower(), v))
+
+    def style(sh, el, filled):
+        op = float(el.get("opacity", 1))
+        st = col(el.get("stroke"))
+        sh.strokeColor = st
+        sh.strokeWidth = float(el.get("stroke-width", 1)) if st is not None else 0
+        sh.fillColor = col(el.get("fill")) if filled else None
+        sh.strokeOpacity = op
+        sh.fillOpacity = op
+        dash = el.get("stroke-dasharray")
+        if dash:
+            sh.strokeDashArray = [float(v) for v in dash.replace(",", " ").split()]
+        if el.get("stroke-linejoin") == "round":
+            sh.strokeLineJoin = 1
+        if el.get("stroke-linecap") == "round":
+            sh.strokeLineCap = 1
+
+    shapes = [Rect(0, 0, W0, H0, rx=8, ry=8, fillColor=colors.HexColor("#f8fafc"),
+                   strokeColor=colors.HexColor("#e2e8f0"), strokeWidth=0.8)]
+    for el in root.iter():
+        tag = el.tag.split("}")[-1]
+        if tag == "path":
+            pa = Path()
+            for cmd, pts in _path_points(el.get("d", "")):
+                if cmd == "M":
+                    pa.moveTo(pts[0][0], H0 - pts[0][1])
+                elif cmd == "L":
+                    pa.lineTo(pts[0][0], H0 - pts[0][1])
+                elif cmd == "C":
+                    pa.curveTo(*[v for p_ in pts for v in (p_[0], H0 - p_[1])])
+                elif cmd == "Z":
+                    pa.closePath()
+            fill = el.get("fill", "#000") != "none"
+            style(pa, el, fill)
+            shapes.append(pa)
+        elif tag == "rect":
+            x, y, w, h = (float(el.get(a_, 0)) for a_ in ("x", "y", "width", "height"))
+            r = Rect(x, H0 - y - h, w, h)
+            style(r, el, True)
+            r.strokeColor = col(el.get("stroke"))
+            shapes.append(r)
+        elif tag == "circle":
+            c = Circle(float(el.get("cx")), H0 - float(el.get("cy")), float(el.get("r")))
+            style(c, el, el.get("fill", "#000") != "none")
+            shapes.append(c)
+        elif tag == "text" and (el.text or "").strip():
+            anchor = {"end": "end", "middle": "middle"}.get(el.get("text-anchor"), "start")
+            shapes.append(String(float(el.get("x", 0)), H0 - float(el.get("y", 0)), el.text.strip(),
+                                 fontName=bold if el.get("font-weight") in ("700", "bold") else regular,
+                                 fontSize=float(el.get("font-size", 12)), fillColor=col(el.get("fill")) or colors.black,
+                                 textAnchor=anchor))
+    dr = Drawing(width, H0 * k)
+    dr.add(Group(*shapes, transform=(k, 0, 0, k, 0, 0)))
+    return dr
+
+
 # --------------------------------------------------------------------------- impaginazione
 def _fonts() -> tuple[str, str]:
     from reportlab.pdfbase import pdfmetrics
@@ -275,6 +387,8 @@ def build_pdf(setup: dict, bt: dict, rules: dict, sample: dict, port: dict, one:
     closed = tr[tr["reason"].isin(sy.CLOSED)]
 
     def kv_table(rows, cols=2, widths=None):
+        if not rows:
+            return Spacer(1, 2)
         cells, line = [], []
         for a, b in rows:
             line += [Paragraph(esc(str(a)), small), Paragraph(f"<b>{esc(str(b))}</b>", body)]
@@ -335,8 +449,25 @@ def build_pdf(setup: dict, bt: dict, rules: dict, sample: dict, port: dict, one:
     for ln in lines:
         story.append(Paragraph("• " + esc(ln).replace("**", ""), bullet))
     # ---- setup
-    story += [Paragraph(esc(t("rp.setup")), h2), Paragraph(esc(library.description(setup)), body), Spacer(1, 3),
-              Paragraph(esc(t(f"sy.freq_{sy.eval_freq(setup)}")), small)]
+    story.append(Paragraph(esc(t("rp.setup")), h2))
+    desc = [Paragraph(esc(library.description(setup)), body), Spacer(1, 4),
+            Paragraph(esc(t(f"sy.freq_{sy.eval_freq(setup)}")), small)]
+    try:
+        svg = library._illustration_svg(setup)
+        cap = ParagraphStyle("cap", parent=small, fontSize=6.6, leading=8.5, alignment=1)
+        if 'viewBox="0 0 640' in svg:        # disegni grandi con etichette: sopra il testo, più larghi
+            pic = pattern_drawing(svg, W * 0.7, FB, F)
+            pic.hAlign = "CENTER"
+            story += [KeepTogether([pic, Spacer(1, 2), Paragraph(esc(t("lib.illustration")), cap)]), Spacer(1, 6)] + desc
+        else:
+            pic = pattern_drawing(svg, W * 0.42, FB, F)
+            setup_tb = Table([[[pic, Spacer(1, 2), Paragraph(esc(t("lib.illustration")), cap)], desc]],
+                             colWidths=[W * 0.42 + 6, W * 0.58 - 6])
+            setup_tb.setStyle(TableStyle([("VALIGN", (0, 0), (-1, -1), "MIDDLE"), ("LEFTPADDING", (0, 0), (0, 0), 0),
+                                          ("LEFTPADDING", (1, 0), (1, 0), 12), ("RIGHTPADDING", (0, 0), (-1, -1), 0)]))
+            story.append(setup_tb)
+    except Exception:                        # disegno non convertibile: solo testo
+        story += desc
     for title, rows in library.specs_rows(setup):
         story.append(KeepTogether([Paragraph(esc(title), h3), kv_table(rows)]))
     si = signals_info or {}
