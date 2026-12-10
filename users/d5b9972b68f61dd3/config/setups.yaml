@@ -1,0 +1,320 @@
+universe:
+  type: us_all
+setups:
+- name: Long lateral base ready to break out
+  enabled: true
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 400
+  conditions:
+  - type: lateral_base
+    params:
+      min_weeks: 52
+      max_weeks: 260
+      step_weeks: 2
+      exclude_recent_weeks: 1
+      max_slope_annual: 0.1
+      min_depth_pct: 0.12
+      max_depth_pct: 0.6
+      min_res_touches: 2
+      min_sup_touches: 2
+      min_swings: 3
+      max_violations: 3
+      tolerance_pct: 0.03
+      max_below_res_pct: 0.03
+      max_above_res_pct: 0.03
+      max_vol_dryup: 0
+      min_prior_advance: 0
+  sort_by: base_weeks
+  sort_ascending: false
+- name: Weekly channel > 1 year near 52-week high
+  enabled: false
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 400
+  conditions:
+  - type: near_52w_high
+    params:
+      max_distance_pct: 0.03
+      use_close: false
+  - type: weekly_channel
+    params:
+      min_weeks: 52
+      max_weeks: 156
+      step_weeks: 4
+      min_touches: 2
+      min_swings: 4
+      max_violations: 3
+      tolerance_pct: 0.03
+      min_width_pct: 0.1
+      max_width_pct: 0.6
+      min_slope_annual: -0.05
+      max_slope_annual: 0.8
+      min_position: 0.75
+  sort_by: dist_52w_high
+  sort_ascending: true
+- name: Pullback to the 50-day in an uptrend
+  description: Stocks in an established uptrend (50-day above a rising 200-day, strong
+    relative strength) that have pulled back to the 50-day average with a cooled-off
+    RSI.
+  tags:
+  - Daily
+  - Pullback
+  - Trend
+  pattern: moving_average
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 300
+  conditions:
+  - type: moving_average
+    params:
+      timeframe: D
+      length: 50
+      ema: false
+      position: near
+      near_pct: 0.03
+      slope_bars: 0
+      min_slope_pct: 0.0
+  - type: ma_cross
+    params:
+      timeframe: D
+      fast: 50
+      slow: 200
+      ema: false
+      mode: above
+      within_bars: 10
+  - type: moving_average
+    params:
+      timeframe: D
+      length: 200
+      ema: false
+      position: above
+      near_pct: 0.03
+      slope_bars: 20
+      min_slope_pct: 0.0
+  - type: relative_strength
+    params:
+      min_rating: 70
+      max_rating: 99
+  - type: rsi
+    params:
+      timeframe: D
+      length: 14
+      min_value: 35.0
+      max_value: 55.0
+  sort_by: rs_rating
+  sort_ascending: false
+  enabled: false
+- name: Volatility contraction (VCP)
+  description: 'Leaders within 15% of their 52-week high whose volatility is drying
+    up: shorter ATR well below the longer one and a tight two-week range, often right
+    before a breakout.'
+  tags:
+  - Daily
+  - VCP
+  - Contraction
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 300
+  conditions:
+  - type: volatility_contraction
+    params:
+      atr_short: 10
+      atr_long: 50
+      max_atr_ratio: 0.75
+      tight_bars: 10
+      max_range_pct: 0.1
+  - type: near_52w_high
+    params:
+      max_distance_pct: 0.15
+      use_close: false
+  - type: ma_cross
+    params:
+      timeframe: D
+      fast: 50
+      slow: 200
+      ema: false
+      mode: above
+      within_bars: 10
+  - type: moving_average
+    params:
+      timeframe: D
+      length: 50
+      ema: false
+      position: above
+      near_pct: 0.03
+      slope_bars: 0
+      min_slope_pct: 0.0
+  - type: relative_strength
+    params:
+      min_rating: 70
+      max_rating: 99
+  sort_by: atr_ratio
+  sort_ascending: true
+  enabled: false
+- name: Relative strength leaders
+  description: The top 10% of the market by relative strength, up at least 30% in
+    six months and still within 10% of the 52-week high.
+  tags:
+  - Relative strength
+  - Leaders
+  - Momentum
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 300
+  conditions:
+  - type: relative_strength
+    params:
+      min_rating: 90
+      max_rating: 99
+  - type: performance
+    params:
+      timeframe: D
+      bars: 126
+      min_return: 0.3
+      max_return: 50.0
+  - type: near_52w_high
+    params:
+      max_distance_pct: 0.1
+      use_close: false
+  - type: moving_average
+    params:
+      timeframe: D
+      length: 50
+      ema: false
+      position: above
+      near_pct: 0.03
+      slope_bars: 0
+      min_slope_pct: 0.0
+  sort_by: rs_rating
+  sort_ascending: false
+  enabled: false
+- name: Bull flag
+  description: A sharp advance of at least 30% in about a month, followed by a short
+    flag (3–15 sessions) that gives back at most 15%, with the price within 5% of
+    the peak.
+  tags:
+  - Daily
+  - Flag
+  - Momentum
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 300
+  conditions:
+  - type: flag
+    params:
+      pole_bars: 20
+      min_pole_gain: 0.3
+      min_flag_bars: 3
+      max_flag_bars: 15
+      max_pullback: 0.15
+      max_below_high: 0.05
+  - type: moving_average
+    params:
+      timeframe: D
+      length: 50
+      ema: false
+      position: above
+      near_pct: 0.03
+      slope_bars: 0
+      min_slope_pct: 0.0
+  sort_by: pole_gain
+  sort_ascending: false
+  enabled: false
+- name: RSI bullish divergence – daily
+  description: 'After a decline, price makes a lower low (at least 5% lower) while
+    the 14-day RSI makes a clearly higher low (first low in oversold territory, RSI
+    ≤ 40). Both trendlines are clean: price and RSI don''t break below their line
+    between the two lows, and price hasn''t made a new low since. Momentum is fading:
+    a possible reversal. Lows 15–80 sessions apart.'
+  tags:
+  - Daily
+  - Divergence
+  - Reversal
+  pattern: rsi_divergence
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 300
+  conditions:
+  - type: rsi_divergence
+    params:
+      kind: bullish
+      timeframe: D
+      rsi_length: 14
+      pivot_bars: 3
+      min_gap: 15
+      max_gap: 80
+      within_bars: 10
+      rsi_zone: 40.0
+      min_rsi_diff: 5.0
+      min_rsi_slope: 1.0
+      line_tolerance: 0.005
+      min_price_diff: 0.05
+      confirm: false
+  sort_by: div_age
+  sort_ascending: true
+  enabled: false
+- name: RSI bullish divergence – weekly
+  description: 'After a decline, price makes a lower low (at least 5% lower) while
+    the 14-week RSI makes a clearly higher low (first low in oversold territory, RSI
+    ≤ 40). Both trendlines are clean: price and RSI don''t break below their line
+    between the two lows, and price hasn''t made a new low since. Momentum is fading:
+    a possible reversal. Lows 6–52 weeks apart.'
+  tags:
+  - Weekly
+  - Divergence
+  - Reversal
+  pattern: rsi_divergence
+  filters:
+    min_avg_volume: 500000
+    min_avg_dollar_volume: 10000000
+    min_market_cap: 2000000000
+    min_price: 5
+    min_history_days: 300
+  conditions:
+  - type: rsi_divergence
+    params:
+      kind: bullish
+      timeframe: W
+      rsi_length: 14
+      pivot_bars: 2
+      min_gap: 6
+      max_gap: 52
+      within_bars: 6
+      rsi_zone: 40.0
+      min_rsi_diff: 5.0
+      min_rsi_slope: 1.0
+      line_tolerance: 0.01
+      min_price_diff: 0.05
+      confirm: false
+  sort_by: div_age
+  sort_ascending: true
+  enabled: false
+seeded_templates:
+- Bull flag
+- Pullback to the 50-day in an uptrend
+- RSI bullish divergence – daily
+- RSI bullish divergence – weekly
+- Relative strength leaders
+- Volatility contraction (VCP)
