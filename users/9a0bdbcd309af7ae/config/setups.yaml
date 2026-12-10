@@ -373,7 +373,7 @@ setups:
       rsi_length: 14
       pivot_bars: 2
       min_gap: 6
-      max_gap: 52
+      max_gap: 208
       within_bars: 6
       rsi_zone: 30.0
       min_rsi_diff: 5.0
@@ -381,6 +381,9 @@ setups:
       line_tolerance: 0.01
       min_price_diff: 0.05
       confirm: false
+      points: '2'
+      mid_tolerance: 0.03
+      mid_rsi_tolerance: 3.0
   sort_by: div_age
   sort_ascending: true
   enabled: true
