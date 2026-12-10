@@ -389,6 +389,20 @@ TEMPLATES += [
                                                "min_price_diff": 0.05, "confirm": False}},
      ],
      "sort_by": "div_age", "sort_ascending": True},
+    {"name": "RSI bullish divergence – weekly (wide)",
+     "description": ("Wider version of the weekly divergence, to compare in Systematic: lows up to 78 weeks apart (instead of 52) "
+                     "and price line tolerance 2.5% (instead of 1%), so slow declines in steps also qualify. First low in "
+                     "deep oversold territory (14-week RSI ≤ 30), second low at least 5% lower with the RSI at least 5 points "
+                     "higher, no new low since. Lows 6–78 weeks apart."),
+     "tags": ["Weekly", "Divergence", "Reversal"], "pattern": "rsi_divergence",
+     "filters": dict(_LIQ),
+     "conditions": [
+         {"type": "rsi_divergence", "params": {"kind": "bullish", "timeframe": "W", "rsi_length": 14, "pivot_bars": 2,
+                                               "min_gap": 6, "max_gap": 78, "within_bars": 6, "rsi_zone": 30.0,
+                                               "min_rsi_diff": 5.0, "min_rsi_slope": 1.0, "line_tolerance": 0.025,
+                                               "min_price_diff": 0.05, "confirm": False}},
+     ],
+     "sort_by": "div_age", "sort_ascending": True},
 ]
 
 
