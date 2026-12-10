@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 import html
+import re
 import io
 import json
 import smtplib
@@ -28,7 +29,17 @@ from .scan import run_setup
 PATH = "alerts.json"
 MAX_CHARTS = 15
 
-DEFAULT = {"enabled": False, "email": "", "setup": "", "setup_def": None, "send_empty": False}
+DEFAULT = {"enabled": False, "email": "", "setup": "", "setup_def": None, "send_empty": False}   # formato vecchio (1 alert)
+
+# Più alert per utente. mode: "new" = solo i titoli entrati nell'ultima seduta; "last10" = gli ultimi 10 segnali
+# del setup, con l'etichetta NEW su quelli nuovi. time: "close" = subito dopo la chiusura USA (~22:05 in Italia)
+# oppure un'ora italiana "HH:00" (si usa l'ultima seduta disponibile).
+ALERT_DEFAULT = {"id": "", "enabled": True, "email": "", "setup": "", "setup_def": None, "mode": "new",
+                 "time": "close", "send_empty": False}
+MODES = ("new", "last10")
+TIMES = ["close"] + [f"{h:02d}:00" for h in range(24)]
+LAST_N = 10
+GRACE_HOURS = 3          # GitHub può ritardare le esecuzioni programmate: l'alert parte entro 3 ore dall'orario
 
 
 # --------------------------------------------------------------------------- impostazioni
@@ -50,17 +61,45 @@ def valid(addr: str) -> bool:
     return bool(re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", addr))
 
 
-def load(store) -> dict:
+def normalize(raw) -> list[dict]:
+    """Elenco degli alert da alerts.json (anche dal formato vecchio con un solo alert)."""
+    import uuid
+    if isinstance(raw, dict) and isinstance(raw.get("alerts"), list):
+        items = raw["alerts"]
+    elif isinstance(raw, dict) and (raw.get("setup") or raw.get("email")):
+        items = [{**raw, "mode": "new", "time": "close"}]
+    else:
+        items = []
+    out = []
+    for a in items:
+        a = {**ALERT_DEFAULT, **{k: v for k, v in a.items() if k in ALERT_DEFAULT}}
+        a["id"] = a["id"] or uuid.uuid4().hex[:8]
+        a["mode"] = a["mode"] if a["mode"] in MODES else "new"
+        a["time"] = a["time"] if a["time"] in TIMES else "close"
+        out.append(a)
+    return out
+
+
+def load(store) -> list[dict]:
     try:
-        return {**DEFAULT, **json.loads(store.read_text(PATH) or "{}")}
+        return normalize(json.loads(store.read_text(PATH) or "{}"))
     except Exception:
-        return dict(DEFAULT)
+        return []
 
 
-def save(store, settings: dict) -> dict:
-    clean = {k: settings.get(k, v) for k, v in DEFAULT.items()}
-    store.write_text(PATH, json.dumps(clean, indent=1, ensure_ascii=False), "Alert email")
+def save(store, items: list[dict]) -> list[dict]:
+    clean = [{k: a.get(k, v) for k, v in ALERT_DEFAULT.items()} for a in items]
+    store.write_text(PATH, json.dumps({"alerts": clean}, indent=1, ensure_ascii=False), "Alert email")
     return clean
+
+
+def due(time_: str, now) -> bool:
+    """Alert a orario fisso: da inviare se l'ora italiana è tra l'orario scelto e le 3 ore successive."""
+    if time_ == "close":
+        return False
+    h = int(time_[:2])
+    start = now.replace(hour=h, minute=0, second=0, microsecond=0)
+    return start <= now < start + pd.Timedelta(hours=GRACE_HOURS)
 
 
 def resolve_setup(settings: dict, setups: list[dict]) -> dict | None:
@@ -73,6 +112,20 @@ def resolve_setup(settings: dict, setups: list[dict]) -> dict | None:
 def last_session(prices: dict[str, pd.DataFrame]) -> str:
     dates = [df.index[-1] for df in prices.values() if df is not None and len(df)]
     return str(max(dates).date()) if dates else ""
+
+
+def select(setup: dict, prices: dict, universe: pd.DataFrame | None, day: str, mode: str) -> pd.DataFrame:
+    """Righe della mail: i nuovi del giorno, oppure gli ultimi 10 segnali (colonna _new = entrato nell'ultima seduta)."""
+    if mode != "last10":
+        new = find_new(setup, prices, universe, day)
+        new["_new"] = True
+        return new
+    res = run_setup(setup, prices, universe)
+    if res.empty or "signal_date" not in res:
+        return res.iloc[0:0] if len(res.columns) else res
+    res = res.sort_values("signal_date", ascending=False, kind="stable").head(LAST_N).reset_index(drop=True)
+    res["_new"] = res["signal_date"].astype(str).str[:10] == day
+    return res
 
 
 def find_new(setup: dict, prices: dict, universe: pd.DataFrame | None = None, day: str | None = None) -> pd.DataFrame:
@@ -101,8 +154,9 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
     n_bars = 130 if daily_mode else weeks
     rsi = _rsi(wall["Close"], 14).tail(n_bars)
     w = wall.tail(n_bars)
-    fig, (ax, axv, axr) = plt.subplots(3, 1, figsize=(10, 6.2), dpi=100, sharex=True,
-                                       gridspec_kw={"height_ratios": [3.3, 0.9, 1.1], "hspace": 0.06})
+    # stesse proporzioni dei grafici della dashboard: prezzi 400 · volume 90 · RSI 175
+    fig, (ax, axv, axr) = plt.subplots(3, 1, figsize=(10, 7.4), dpi=100, sharex=True,
+                                       gridspec_kw={"height_ratios": [400, 90, 175], "hspace": 0.06})
     bg = "#0b1120"
     fig.patch.set_facecolor(bg)
     for a_ in (ax, axv, axr):
@@ -123,12 +177,31 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
         ax.plot([x1, x2], [overlay.p1, overlay.p2], color="#facc15", linewidth=1.6)
         for xx, yy in ((x1, overlay.p1), (x2, overlay.p2)):
             ax.plot([xx], [yy], marker="o", markersize=9, markerfacecolor="none", markeredgecolor="#facc15", markeredgewidth=1.4)
-        ax.text(x2, overlay.p2, "  " + ("LL" if overlay.kind == "bullish" else "HH"), color="#facc15", fontsize=9,
-                fontweight="bold", va="top" if overlay.kind == "bullish" else "bottom")
-        if daily_mode:     # la stessa linea sull'RSI: minimo più alto (rialzista) / massimo più basso (ribassista)
+        # etichette con i valori: prezzo dei due punti (il secondo con la variazione) e RSI dei due punti
+        bull = overlay.kind == "bullish"
+        lab = dict(color="#0b1120", fontsize=8.5, fontweight="bold", ha="center",
+                   va="top" if bull else "bottom", bbox=dict(boxstyle="round,pad=0.25", fc="#facc15", ec="none"))
+        off = -10 if bull else 10
+        chg = overlay.p2 / overlay.p1 - 1
+        ax.annotate(f"{overlay.p1:,.2f}", (x1, overlay.p1), xytext=(0, off), textcoords="offset points", **lab)
+        ax.annotate(f"{overlay.p2:,.2f} ({chg:+.1%})", (x2, overlay.p2), xytext=(0, off), textcoords="offset points", **lab)
+        xm = _xi(overlay.tm) if getattr(overlay, "tm", None) is not None else None
+        if xm is not None:                           # divergenza su 3 punti: anche il punto di mezzo
+            ax.plot([xm], [overlay.pm], marker="o", markersize=9, markerfacecolor="none", markeredgecolor="#facc15",
+                    markeredgewidth=1.4)
+            ax.annotate(f"{overlay.pm:,.2f}", (xm, overlay.pm), xytext=(0, off), textcoords="offset points", **lab)
+        lo_, hi_ = ax.get_ylim()                     # spazio per le etichette sotto (o sopra) i due punti
+        ax.set_ylim(lo_ - (hi_ - lo_) * 0.09, hi_) if bull else ax.set_ylim(lo_, hi_ + (hi_ - lo_) * 0.09)
+        if daily_mode or overlay.timeframe == "W":     # la linea sull'RSI: minimo più alto / massimo più basso
             axr.plot([x1, x2], [overlay.r1, overlay.r2], color="#facc15", linewidth=1.6)
             for xx, yy in ((x1, overlay.r1), (x2, overlay.r2)):
                 axr.plot([xx], [yy], marker="o", markersize=8, markerfacecolor="none", markeredgecolor="#facc15", markeredgewidth=1.3)
+            axr.annotate(f"RSI {overlay.r1:.0f}", (x1, overlay.r1), xytext=(0, off), textcoords="offset points", **lab)
+            axr.annotate(f"RSI {overlay.r2:.0f}", (x2, overlay.r2), xytext=(0, off), textcoords="offset points", **lab)
+            if xm is not None:
+                axr.plot([xm], [overlay.rm], marker="o", markersize=8, markerfacecolor="none", markeredgecolor="#facc15",
+                         markeredgewidth=1.3)
+                axr.annotate(f"RSI {overlay.rm:.0f}", (xm, overlay.rm), xytext=(0, off), textcoords="offset points", **lab)
     if isinstance(overlay, ind.Base):
         for val, col, ls, lab in ((overlay.resistance, "#f59e0b", "-", "Resistance"),
                                   (overlay.support, "#2dd4bf", "-", "Support"),
@@ -152,7 +225,7 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
     axr.plot(list(x), rsi.to_numpy(), color="#a78bfa", linewidth=1.3)
     for lvl in (70, 30):
         axr.axhline(lvl, color="#facc15", linestyle="--", linewidth=0.8)
-    axr.set_ylim(0, 100)
+    axr.set_ylim(0, 100)      # (le etichette dell'RSI restano dentro il pannello anche vicino a 0)
     axr.set_yticks([30, 50, 70])
     last_rsi = rsi.dropna().iloc[-1] if rsi.notna().any() else float("nan")
     axr.text(0.005, 0.95, f"RSI 14  {last_rsi:.1f}", transform=axr.transAxes, color="#a78bfa", fontsize=8,
@@ -196,6 +269,17 @@ def email_columns(new: pd.DataFrame) -> list[tuple]:
     return (_COLS[:3] + [(c, colspec(c)[0], colspec(c)[2]) for c in metric] + [_COLS[-1]])
 
 
+_NAME_TAIL = re.compile(r"[\s,\-]*\b(class [a-z]\b.*|common stock.*|ordinary shares.*|american depositary .*|"
+                        r"depositary shares.*|sponsored adr.*|adr\b.*|common shares.*|shares of beneficial .*|"
+                        r"units?\b.*|warrants?\b.*)$", re.I)
+
+
+def short_name(name) -> str:
+    """Toglie le code tipo "Common Stock", "Ordinary Shares", "American Depositary Shares"."""
+    n = _NAME_TAIL.sub("", str(name or "")).strip(" ,-")
+    return n or str(name or "")
+
+
 def _big(x) -> str:
     try:
         x = float(x)
@@ -221,15 +305,24 @@ def _fmt(v, f) -> str:
 
 
 def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_url: str = "",
-                inline: str = "cid") -> tuple[str, str, dict[str, bytes]]:
-    """Ritorna (oggetto, html, immagini). inline="cid" per la mail, "data" per l'anteprima nella dashboard."""
+                inline: str = "cid", mode: str = "new") -> tuple[str, str, dict[str, bytes]]:
+    """Ritorna (oggetto, html, immagini). inline="cid" per la mail, "data" per l'anteprima nella dashboard.
+    mode="last10": gli ultimi segnali del setup, con l'etichetta verde NEW su quelli dell'ultima seduta."""
     d = pd.Timestamp(day)
     day_txt = f"{d:%b} {d.day}, {d.year}" if day else ""
     n = len(new)
-    subject = (f"PB Screener · {n} new signal{'s' if n != 1 else ''} · {setup_name} · {day_txt}" if n
-               else f"PB Screener · no new signals · {setup_name} · {day_txt}")
+    last10 = mode == "last10"
+    n_new = int(new["_new"].sum()) if last10 and "_new" in new else n
+    if last10:
+        subject = (f"PB Screener · {n_new} new · latest {n} signals · {setup_name} · {day_txt}" if n
+                   else f"PB Screener · no signals · {setup_name} · {day_txt}")
+    else:
+        subject = (f"PB Screener · {n} new signal{'s' if n != 1 else ''} · {setup_name} · {day_txt}" if n
+                   else f"PB Screener · no new signals · {setup_name} · {day_txt}")
     T, B, P = "#e2e8f0", "#1f2a3d", "#131c2e"
     cols = email_columns(new)
+    if last10:      # data del segnale dopo il ticker
+        cols = cols[:1] + [("signal_date", "Signal date", None)] + cols[1:]
     head = "".join(f'<th style="text-align:left;padding:8px 10px;border-bottom:1px solid {B};color:{T};'
                    f'font-size:12px;font-weight:600">{h}</th>' for _, h, _ in cols)
     rows, images, charts = [], {}, []
@@ -243,42 +336,55 @@ def build_email(setup_name: str, day: str, new: pd.DataFrame, prices: dict, app_
             if c == "upside_to_target" and v is not None and pd.notna(v):
                 color = "#22c55e" if v > 0 else "#ef4444"
             weight = "700" if c == "symbol" else "400"
+            if c == "name":
+                v = short_name(v)
+            txt = _fmt(str(v)[:10] if c == "signal_date" and v is not None else v, f)
+            if c == "symbol" and last10 and bool(r.get("_new")):
+                txt += ('&nbsp;<span style="background:#22c55e;color:#052e16;font-size:10px;font-weight:800;'
+                        'padding:2px 6px;border-radius:4px;letter-spacing:.05em">NEW</span>')
             cells.append(f'<td style="padding:8px 10px;border-bottom:1px solid {B};color:{color};font-size:13px;'
-                         f'font-weight:{weight};white-space:nowrap">{_fmt(v, f)}</td>')
+                         f'font-weight:{weight};{"min-width:120px;max-width:200px" if c == "name" else "white-space:nowrap"}">'
+                         f'{txt}</td>')
         rows.append("<tr>" + "".join(cells) + "</tr>")
         sym = r["symbol"]
         if i < MAX_CHARTS and sym in prices:
             try:
-                png = chart_png(prices[sym], sym, str(r.get("name", "") or ""), r.get("_overlay"))
+                png = chart_png(prices[sym], sym, short_name(r.get("name", "")), r.get("_overlay"))
             except Exception:
                 continue
             cid = f"chart{i}"
             images[cid] = png
             src = f"cid:{cid}" if inline == "cid" else "data:image/png;base64," + base64.b64encode(png).decode()
-            charts.append(f'<div style="margin:0 0 18px"><img src="{src}" alt="{html.escape(sym)}" width="680" '
-                          f'style="width:100%;max-width:680px;border:1px solid {B};border-radius:8px;display:block"></div>')
+            charts.append(f'<div style="margin:0 0 18px"><img src="{src}" alt="{html.escape(sym)}" width="720" '
+                          f'style="width:100%;max-width:100%;height:auto;box-sizing:border-box;border:1px solid {B};'
+                          f'border-radius:8px;display:block"></div>')
     if n:
-        body = (f'<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;background:{P};'
+        # tabella e grafici nello stesso contenitore: i grafici prendono sempre la larghezza della tabella
+        body = (f'<table role="presentation" cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse">'
+                f'<tr><td style="padding:0">'
+                f'<table cellspacing="0" cellpadding="0" style="width:100%;border-collapse:collapse;background:{P};'
                 f'border:1px solid {B};border-radius:8px">'
-                f'<thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table>'
-                f'<div style="height:22px"></div>{"".join(charts)}')
+                f'<thead><tr>{head}</tr></thead><tbody>{"".join(rows)}</tbody></table></td></tr>'
+                f'<tr><td style="padding:22px 0 0">{"".join(charts)}</td></tr></table>')
         if n > MAX_CHARTS:
             body += f'<p style="color:{T};font-size:12px">Charts shown for the first {MAX_CHARTS} tickers.</p>'
     else:
-        body = f'<p style="color:{T};font-size:14px">No ticker entered the screener on this session.</p>'
+        body = (f'<p style="color:{T};font-size:14px">No ticker currently meets this setup.</p>' if last10 else
+                f'<p style="color:{T};font-size:14px">No ticker entered the screener on this session.</p>')
     link = (f'<p style="margin:22px 0 0"><a href="{html.escape(app_url)}" style="color:#2dd4bf;font-size:13px">'
             f'Open PB Technical Screener</a></p>') if app_url else ""
     page = (f'<div style="background:#0b1120;padding:24px 18px;font-family:Inter,Segoe UI,Roboto,Arial,sans-serif">'
-            f'<div style="max-width:720px;margin:0 auto">'
+            f'<table role="presentation" align="center" cellspacing="0" cellpadding="0" '
+            f'style="width:100%;max-width:720px;margin:0 auto;border-collapse:collapse"><tr><td style="padding:0">'
             f'<div style="font-size:18px;font-weight:700;letter-spacing:.04em;color:{T}">PB TECHNICAL '
             f'<span style="color:#2dd4bf">SCREENER</span></div>'
             f'<div style="margin:16px 0 14px;font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:{T}">'
             f'<span style="color:#2dd4bf;font-weight:700">{html.escape(setup_name)}</span>'
-            f'&nbsp;&nbsp;·&nbsp;&nbsp;new signals on {day_txt}</div>'
+            f'&nbsp;&nbsp;·&nbsp;&nbsp;{"latest signals · prices of " if last10 else "new signals on "}{day_txt}</div>'
             f'{body}{link}'
             f'<p style="color:{T};font-size:11px;margin-top:26px;opacity:.85">Technical screening tool, not investment '
             f'advice. You receive this email because alerts are enabled in PB Technical Screener (tab Alerts).</p>'
-            f'</div></div>')
+            f'</td></tr></table></div>')
     return subject, page, images
 
 

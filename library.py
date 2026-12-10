@@ -344,6 +344,7 @@ TEMPLATES = [
 def seed_templates(cfg: dict) -> bool:
     """Aggiunge una sola volta i modelli alla libreria dell'utente (spenti in «Run all»).
     Se poi l'utente li elimina non tornano: restano disponibili da «From a template»."""
+    migrated = _migrate(cfg)
     seeded = set(cfg.get("seeded_templates") or [])
     have = {s["name"] for s in cfg.get("setups", [])}
     changed = False
@@ -357,18 +358,81 @@ def seed_templates(cfg: dict) -> bool:
         changed = True
     if changed:
         cfg["seeded_templates"] = sorted(seeded)
-    return changed
+    return changed or migrated
 
 
-TEMPLATES.append(
-    {"name": "RSI bullish divergence",
-     "description": "After a decline, price makes a lower low while the 14-day RSI makes a higher low (first low "
-                    "in oversold territory, RSI ≤ 40). Momentum is fading on the downside: a possible reversal.",
+_DIV_OLD = {"kind": "bullish", "timeframe": "D", "rsi_length": 14, "pivot_bars": 3, "min_gap": 5, "max_gap": 60,
+            "within_bars": 10, "rsi_zone": 40.0, "min_rsi_diff": 2.0, "confirm": False}
+_DIV_DESC = ("After a decline, price makes a lower low (at least 5% lower) while the {tf} RSI makes a clearly higher low (first low in "
+             "oversold territory, RSI ≤ 40). Both trendlines are clean: price and RSI don't break below their line "
+             "between the two lows, and price hasn't made a new low since. Momentum is fading: a possible reversal.")
+TEMPLATES += [
+    {"name": "RSI bullish divergence – daily",
+     "description": _DIV_DESC.format(tf="14-day") + " Lows 15–80 sessions apart.",
      "tags": ["Daily", "Divergence", "Reversal"], "pattern": "rsi_divergence",
      "filters": dict(_LIQ),
      "conditions": [
          {"type": "rsi_divergence", "params": {"kind": "bullish", "timeframe": "D", "rsi_length": 14, "pivot_bars": 3,
-                                               "min_gap": 5, "max_gap": 60, "within_bars": 10, "rsi_zone": 40.0,
-                                               "min_rsi_diff": 2.0, "confirm": False}},
+                                               "min_gap": 15, "max_gap": 80, "within_bars": 10, "rsi_zone": 40.0,
+                                               "min_rsi_diff": 5.0, "min_rsi_slope": 1.0, "line_tolerance": 0.005,
+                                               "min_price_diff": 0.05, "confirm": False}},
      ],
-     "sort_by": "div_age", "sort_ascending": True})
+     "sort_by": "div_age", "sort_ascending": True},
+    {"name": "RSI bullish divergence – weekly",
+     "description": _DIV_DESC.format(tf="14-week") + " Lows 6–52 weeks apart.",
+     "tags": ["Weekly", "Divergence", "Reversal"], "pattern": "rsi_divergence",
+     "filters": dict(_LIQ),
+     "conditions": [
+         {"type": "rsi_divergence", "params": {"kind": "bullish", "timeframe": "W", "rsi_length": 14, "pivot_bars": 2,
+                                               "min_gap": 6, "max_gap": 52, "within_bars": 6, "rsi_zone": 40.0,
+                                               "min_rsi_diff": 5.0, "min_rsi_slope": 1.0, "line_tolerance": 0.01,
+                                               "min_price_diff": 0.05, "confirm": False}},
+     ],
+     "sort_by": "div_age", "sort_ascending": True},
+    {"name": "RSI bullish divergence – weekly, 3 points",
+     "description": ("Three lower lows in price with three higher lows in the 14-week RSI, all on the two trendlines: the first low "
+                     "in deep oversold territory (RSI ≤ 30), a middle low and the last low, each lower than the one before, "
+                     "with the RSI higher each time. The middle point is at most 3% from the price line and 3 RSI points from "
+                     "the RSI line. Lows 6–78 weeks apart, price line tolerance 2.5%, no new low since. In theory stronger "
+                     "than the two-point divergence: compare them in Systematic."),
+     "tags": ["Weekly", "Divergence", "Reversal"], "pattern": "rsi_divergence",
+     "filters": dict(_LIQ),
+     "conditions": [
+         {"type": "rsi_divergence", "params": {"kind": "bullish", "timeframe": "W", "rsi_length": 14, "pivot_bars": 2,
+                                               "min_gap": 6, "max_gap": 78, "within_bars": 6, "rsi_zone": 30.0,
+                                               "min_rsi_diff": 5.0, "min_rsi_slope": 1.0, "line_tolerance": 0.025,
+                                               "min_price_diff": 0.05, "confirm": False, "points": "3",
+                                               "mid_tolerance": 0.03, "mid_rsi_tolerance": 3.0}},
+     ],
+     "sort_by": "div_age", "sort_ascending": True},
+    {"name": "RSI bullish divergence – weekly (wide)",
+     "description": ("Wider version of the weekly divergence, to compare in Systematic: lows up to 78 weeks apart (instead of 52) "
+                     "and price line tolerance 2.5% (instead of 1%), so slow declines in steps also qualify. First low in "
+                     "deep oversold territory (14-week RSI ≤ 30), second low at least 5% lower with the RSI at least 5 points "
+                     "higher, no new low since. Lows 6–78 weeks apart."),
+     "tags": ["Weekly", "Divergence", "Reversal"], "pattern": "rsi_divergence",
+     "filters": dict(_LIQ),
+     "conditions": [
+         {"type": "rsi_divergence", "params": {"kind": "bullish", "timeframe": "W", "rsi_length": 14, "pivot_bars": 2,
+                                               "min_gap": 6, "max_gap": 78, "within_bars": 6, "rsi_zone": 30.0,
+                                               "min_rsi_diff": 5.0, "min_rsi_slope": 1.0, "line_tolerance": 0.025,
+                                               "min_price_diff": 0.05, "confirm": False}},
+     ],
+     "sort_by": "div_age", "sort_ascending": True},
+]
+
+
+def _migrate(cfg: dict) -> bool:
+    """La prima versione di «RSI bullish divergence» (troppo permissiva) diventa la versione giornaliera nuova,
+    solo se l'utente non l'ha modificata."""
+    import copy
+    changed = False
+    new = next(t for t in TEMPLATES if t["name"] == "RSI bullish divergence – daily")
+    names = {x["name"] for x in cfg.get("setups", [])}
+    for i, x in enumerate(cfg.get("setups", [])):
+        c = x.get("conditions") or []
+        if (x.get("name") == "RSI bullish divergence" and len(c) == 1 and c[0].get("type") == "rsi_divergence"
+                and c[0].get("params") == _DIV_OLD and new["name"] not in names):
+            cfg["setups"][i] = {**copy.deepcopy(new), "enabled": x.get("enabled", False)}
+            changed = True
+    return changed

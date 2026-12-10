@@ -1,0 +1,72 @@
+name: Aggiorna prezzi
+
+on:
+  schedule:
+    # lun-ven 5 minuti dopo la chiusura USA (16:05 New York = 22:05 in Italia). Due orari per seguire
+    # l'ora legale americana: quello che cade prima della chiusura non fa nulla.
+    - cron: "5 20 * * 1-5"
+    - cron: "5 21 * * 1-5"
+  workflow_dispatch: {}     # avvio manuale (anche dal pulsante "Aggiorna ora" della dashboard)
+
+permissions:
+  contents: write           # per pubblicare i file nella release "prices"
+
+concurrency:
+  group: update-prices
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dati degli utenti (filtri e watchlist)
+        uses: actions/checkout@v4
+        continue-on-error: true
+        with:
+          ref: userdata
+          path: userdata
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - run: pip install pandas numpy yfinance requests pyyaml pyarrow matplotlib
+
+      - name: Recupera il database dall'esecuzione precedente
+        uses: actions/cache/restore@v4
+        with:
+          path: data_cache/prices.db
+          key: pricedb-${{ github.run_id }}
+          restore-keys: pricedb-
+
+      - name: Aggiorna il database, esporta i file e invia le email di alert
+        env:
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASSWORD: ${{ secrets.SMTP_PASSWORD }}
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          APP_URL: ${{ vars.APP_URL }}
+          ALERTS_TOKEN: ${{ github.token }}
+        run: >-
+          python update_prices.py --userdata userdata --export export
+          ${{ github.event_name == 'schedule' && '--alerts --after-close' || '' }}
+
+      - name: Salva il database per la prossima esecuzione
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: data_cache/prices.db
+          key: pricedb-${{ github.run_id }}
+
+      - name: Pubblica i file nella release "prices"
+        if: hashFiles('export/meta.json') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view prices >/dev/null 2>&1 || \
+            gh release create prices --title "Database prezzi" --notes "Aggiornato automaticamente ogni sera."
+          gh release upload prices export/prices.parquet export/universe.parquet export/meta.json --clobber

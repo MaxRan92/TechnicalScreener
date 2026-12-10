@@ -54,16 +54,31 @@ def _download(batch: list[str], start: str) -> dict[str, pd.DataFrame]:
     return out
 
 
+RATE_SYMBOL = "^IRX"                             # rendimento dei T-bill USA a 3 mesi (%, annuo), per la liquidità
+BENCHMARKS = ["SPY", "RSP", "IWM"]               # indici di confronto (S&P 500, S&P 500 equipesato, small cap):
+                                                # nell'archivio solo per i confronti, mai usati come titoli
+RS_MIN_PRICE, RS_MIN_DVOL = 5.0, 10_000_000      # titolo negoziabile: prezzo e controvalore medio (20 sedute)
+
+
 def rs_weekly(prices: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """Rating di forza relativa (1–99) settimana per settimana, rispetto ai titoli dell'archivio esistenti
-    in quella settimana. Stesso calcolo dello scanner (rendimenti a 3/6/9/12 mesi, doppio peso sui 3)."""
+    """Rating di forza relativa (1–99) settimana per settimana. Stesso calcolo dello scanner (rendimenti a
+    3/6/9/12 mesi, doppio peso sui 3), confrontando ogni settimana solo i titoli negoziabili in quella
+    settimana (prezzo ≥ 5 $, controvalore medio ≥ 10 M$): i titoli piccoli e illiquidi dell'archivio non
+    falsano la classifica e non ricevono un rating."""
     from .setups import rs_scores
     cols = {}
     for sym, df in prices.items():
+        if sym in BENCHMARKS:
+            continue
         if len(df) > 260:
             sc = rs_scores(df, last=len(df)).dropna()
             if len(sc):
-                cols[sym] = sc.resample("W-FRI").last()
+                dv = (df["Close"] * df["Volume"]).rolling(20, min_periods=1).mean()
+                ok = (df["Close"] >= RS_MIN_PRICE) & (dv >= RS_MIN_DVOL)
+                sc = sc.where(ok.reindex(sc.index, fill_value=False))
+                w = sc.resample("W-FRI").last()
+                if w.notna().any():
+                    cols[sym] = w
     if not cols:
         return pd.DataFrame()
     sc = pd.DataFrame(cols).sort_index()
@@ -120,6 +135,12 @@ def build(tickers: list[str], out_dir: Path, universe: pd.DataFrame | None = Non
     pd.DataFrame(rows).to_parquet(out_dir / "index.parquet", index=False)
     rs = rs_weekly(prices)
     rs.to_parquet(out_dir / "rs_weekly.parquet", compression="zstd")
+    try:                                             # tasso USD per gli interessi sulla liquidità (scheda Systematic)
+        r = _download([RATE_SYMBOL], start).get(RATE_SYMBOL)
+        if r is not None and len(r):
+            r["Close"].rename("rate").to_frame().to_parquet(out_dir / "rates.parquet")
+    except Exception as e:
+        log(f"[warn] tassi: {e}")
     meta = {"built_at": pd.Timestamp.now(tz="Europe/Rome").isoformat(timespec="seconds"), "start": start,
             "n_symbols": len(prices), "n_rows": int(n_rows)}
     (out_dir / "meta.json").write_text(json.dumps(meta), encoding="utf-8")
@@ -128,6 +149,12 @@ def build(tickers: list[str], out_dir: Path, universe: pd.DataFrame | None = Non
 
 
 # --------------------------------------------------------------------------- lettura
+def read_shard(p: Path) -> pd.DataFrame:
+    """Un gruppo dell'archivio, con il nome del titolo in forma compatta (dizionario) invece che ripetuto riga
+    per riga: molta meno memoria, stessi dati."""
+    return pd.read_parquet(p, read_dictionary=["symbol"])
+
+
 class Archive:
     """Lettura dell'archivio da una cartella. `fetch(name)` (facoltativo) scarica un file mancante
     (versione online: dalla release GitHub) e ritorna True se ora è disponibile."""
@@ -161,6 +188,15 @@ class Archive:
             self._index = pd.read_parquet(p) if p else pd.DataFrame(columns=["symbol", "shard", "first", "last", "n"])
         return self._index
 
+    def rates(self) -> pd.Series | None:
+        """Rendimento dei T-bill USA a 3 mesi (% annuo, giornaliero), se l'archivio lo contiene."""
+        p = self._path("rates.parquet")
+        if p is None:
+            return None
+        r = pd.read_parquet(p)["rate"]
+        r.index = pd.DatetimeIndex(r.index)
+        return r if len(r) else None
+
     def rs(self) -> pd.DataFrame | None:
         if self._rs is None:
             p = self._path("rs_weekly.parquet")
@@ -177,10 +213,27 @@ class Archive:
             p = self._path(shard_name(sh))
             if p is None:
                 return None
-            if len(self._shards) >= 4:                     # al massimo 4 gruppi in memoria (~decine di MB)
+            if len(self._shards) >= 3:                     # al massimo 3 gruppi in memoria
                 self._shards.pop(next(iter(self._shards)))
-            self._shards[sh] = pd.read_parquet(p)
+            self._shards[sh] = read_shard(p)
         g = self._shards[sh]
         df = g[g["symbol"] == symbol].drop(columns="symbol").set_index("date").sort_index()
         df.index = pd.DatetimeIndex(df.index)
         return df.astype("float64")
+
+    def shard_symbols(self) -> dict[int, list[str]]:
+        """Titoli di ogni gruppo (file) dell'archivio."""
+        idx = self.index()
+        return {int(k): sorted(g["symbol"].tolist()) for k, g in idx.groupby("shard")}
+
+    def iter_shard(self, i: int):
+        """Tutti i titoli di un gruppo, letto una volta sola: (simbolo, prezzi giornalieri)."""
+        p = self._path(shard_name(i))
+        if p is None:
+            return
+        g = read_shard(p)
+        for sym, d in g.groupby("symbol", sort=True, observed=True):
+            df = d.drop(columns="symbol").set_index("date").sort_index()
+            df.index = pd.DatetimeIndex(df.index)
+            yield str(sym), df.astype("float64")
+

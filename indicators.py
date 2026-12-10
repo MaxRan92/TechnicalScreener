@@ -42,6 +42,9 @@ class Divergence:
     p2: float
     r2: float
     timeframe: str = "D"
+    tm: pd.Timestamp | None = None      # divergenza su 3 punti: il punto di mezzo
+    pm: float | None = None
+    rm: float | None = None
 
 
 @dataclass
@@ -167,23 +170,64 @@ def channel_is_valid(ch: Channel, p: dict) -> bool:
     )
 
 
+def _channel_quick(lh, ll, ty, n: int, p: dict) -> bool:
+    """Gli stessi requisiti di channel_is_valid(fit_channel(...)) in ordine di costo, con uscita anticipata."""
+    x = np.arange(n, dtype=float)
+    y = ty[-n:]
+    b, a = np.polyfit(x, y, 1)
+    slope = float(np.exp(b * 52) - 1)
+    if not (p.get("min_slope_annual", -1.0) <= slope <= p.get("max_slope_annual", 5.0)):
+        return False
+    line = a + b * x
+    rh, rl = lh[-n:] - line, ll[-n:] - line
+    q = p.get("quantile", 0.95)
+    off_up, off_lo = float(np.quantile(rh, q)), float(np.quantile(rl, 1 - q))
+    width = off_up - off_lo
+    if width <= 0 or not (p.get("min_width_pct", 0.0) <= float(np.exp(width) - 1) <= p.get("max_width_pct", 0.6)):
+        return False
+    tol = np.log(1 + p.get("tolerance_pct", 0.03))
+    if int(np.sum(rh > off_up + tol) + np.sum(rl < off_lo - tol)) > p.get("max_violations", 3):
+        return False
+    band, gap = p.get("touch_band", 0.15) * width, p.get("min_gap_weeks", 4)
+    if _count_touches(rh, off_up, band, True, gap) < p.get("min_touches", 2):
+        return False
+    if _count_touches(rl, off_lo, band, False, gap) < p.get("min_touches", 2):
+        return False
+    return _count_swings(rh, rl, off_up, off_lo, band) >= p.get("min_swings", 3)
+
+
 def longest_channel(weekly: pd.DataFrame, p: dict) -> Channel | None:
-    """Il canale valido più lungo tra min_weeks e max_weeks (passo `step`)."""
+    """Il canale valido più lungo tra min_weeks e max_weeks (passo `step`): si prova dal più lungo e ci si
+    ferma al primo valido (stesso risultato che provarli tutti), con i controlli rapidi prima di costruirlo."""
+    min_w = int(p.get("min_weeks", 52))
+    max_w = int(min(p.get("max_weeks", 156), len(weekly)))
+    step = int(p.get("step_weeks", 4))
+    lengths = list(range(min_w, max_w + 1, step))
+    if not lengths:
+        return None
+    hh, lo, cc = (weekly[k].to_numpy(dtype=float) for k in ("High", "Low", "Close"))
+    lh, ll, ty = np.log(hh), np.log(lo), np.log((hh + lo + cc) / 3.0)
+    for n in reversed(lengths):
+        if not _channel_quick(lh, ll, ty, n, p):
+            continue
+        ch = fit_channel(weekly, n, quantile=p.get("quantile", 0.95), touch_band=p.get("touch_band", 0.15),
+                         tolerance_pct=p.get("tolerance_pct", 0.03), min_gap=p.get("min_gap_weeks", 4))
+        if ch is not None and channel_is_valid(ch, p):
+            return ch
+    return None
+
+
+def longest_channel_slow(weekly: pd.DataFrame, p: dict) -> Channel | None:
+    """Versione di riferimento (per i test): prova tutte le durate."""
     min_w = int(p.get("min_weeks", 52))
     max_w = int(min(p.get("max_weeks", 156), len(weekly)))
     step = int(p.get("step_weeks", 4))
     best = None
     for n in range(min_w, max_w + 1, step):
-        ch = fit_channel(
-            weekly,
-            n,
-            quantile=p.get("quantile", 0.95),
-            touch_band=p.get("touch_band", 0.15),
-            tolerance_pct=p.get("tolerance_pct", 0.03),
-            min_gap=p.get("min_gap_weeks", 4),
-        )
+        ch = fit_channel(weekly, n, quantile=p.get("quantile", 0.95), touch_band=p.get("touch_band", 0.15),
+                         tolerance_pct=p.get("tolerance_pct", 0.03), min_gap=p.get("min_gap_weeks", 4))
         if ch is not None and channel_is_valid(ch, p):
-            best = ch  # continua: cerco il più lungo
+            best = ch
     return best
 
 

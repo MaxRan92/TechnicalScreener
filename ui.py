@@ -160,6 +160,18 @@ input::placeholder, textarea::placeholder {{ color: #cbd5e1 !important; opacity:
 .tr-kpis span {{ display: block; font-size: .72rem; letter-spacing: .08em; text-transform: uppercase; color: {TEXT}; }}
 .tr-kpis b {{ display: block; font-size: 1.15rem; margin-top: 4px; color: {TEXT}; white-space: nowrap; }}
 .tr-kpis b.pos {{ color: #22c55e; }} .tr-kpis b.neg {{ color: #ef4444; }}
+/* spiegazione al passaggio del mouse sui riquadri KPI (ⓘ) */
+.tr-kpis > div[data-tip] {{ position: relative; cursor: help; }}
+.tr-kpis > div[data-tip] span i {{ font-style: normal; opacity: .65; margin-left: 5px; letter-spacing: 0; }}
+.tr-kpis > div[data-tip]:hover {{ border-color: #14b8a6; }}
+.tr-kpis > div[data-tip]:hover::after {{ content: attr(data-tip); position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+  width: max-content; max-width: 320px; background: #0b1120; color: {TEXT}; border: 1px solid #14b8a6; border-radius: 8px;
+  padding: 9px 11px; font-size: .8rem; font-weight: 400; line-height: 1.45; letter-spacing: 0; text-transform: none;
+  white-space: normal; box-shadow: 0 10px 28px rgba(0,0,0,.5); pointer-events: none; }}
+.tr-kpis > div.tip-r[data-tip]:hover::after {{ left: auto; right: 0; }}
+/* legenda dei grafici: tratto nel colore e nello stile della serie */
+.pb-legend {{ display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 0 0 10px; font-size: .82rem; color: {TEXT}; }}
+.pb-legend > span {{ display: inline-flex; align-items: center; gap: 7px; }}
 @keyframes pb-pulse-text {{ 0%, 100% {{ transform: scale(1); }} 50% {{ transform: scale(1.05); }} }}
 </style>
 """
@@ -349,6 +361,7 @@ COLUMNS = {  # colonna interna -> (intestazione inglese, intestazione italiana, 
     "div_price_chg": ("Price 2nd vs 1st", "Prezzo 2° vs 1°", "{:+.1%}"),
     "div_gap": ("Bars between", "Barre tra i due", "{:.0f}"),
     "div_age": ("2nd point (bars ago)", "2° punto (barre fa)", "{:.0f}"),
+    "div_rsi_slope": ("RSI slope /10 bars", "Pendenza RSI /10 barre", "{:.1f}"),
     "market_cap": ("Market cap", "Market cap", "big"),
     "avg_volume": ("Avg. vol. 20d", "Vol. medio 20g", "big"),
     "sector": ("Sector", "Settore", None),
@@ -463,3 +476,21 @@ def loading_box(text: str, sub: str = "") -> str:
     """Riquadro verde che pulsa con un cerchio che gira (stesso stile delle attese di Streamlit)."""
     extra = f"<small>{html.escape(sub)}</small>" if sub else ""
     return f'<div class="pb-loading" role="status"><i></i><span>{html.escape(text)}{extra}</span></div>'
+
+
+def legend(items: list[tuple[str, str, str]]) -> str:
+    """Legenda di un grafico: (tipo, colore #rrggbb, etichetta); tipo = line, dash, dot, band (chiara), band2 (scura).
+    Tratti fatti con bordi CSS (st.html non accetta disegni SVG)."""
+    import html as _h
+
+    def rgba(c: str, a: float) -> str:
+        c = c.lstrip("#")
+        return f"rgba({int(c[0:2], 16)},{int(c[2:4], 16)},{int(c[4:6], 16)},{a})"
+
+    def mark(kind: str, color: str) -> str:
+        if kind.startswith("band"):
+            return (f'<i style="display:inline-block;width:26px;height:11px;border-radius:2px;'
+                    f'background:{rgba(color, .18 if kind == "band" else .38)}"></i>')
+        style = {"line": "solid", "dash": "dashed", "dot": "dotted"}[kind]
+        return f'<i style="display:inline-block;width:26px;height:0;border-top:3px {style} {color}"></i>'
+    return '<div class="pb-legend">' + "".join(f"<span>{mark(k, c)}{_h.escape(t)}</span>" for k, c, t in items) + "</div>"

@@ -106,12 +106,23 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
                     "points": [{"timestamp": _ms(overlay.t1), "value": float(overlay.p1)},
                                {"timestamp": _ms(overlay.t2), "value": float(overlay.p2)}],
                     "styles": {"line": {"color": color, "size": 2}}})
-        for tt, pp, rr in ((overlay.t1, overlay.p1, overlay.r1), (overlay.t2, overlay.p2, overlay.r2)):
+        out.append({"name": "segment", "pane": "rsi",     # la linea dell'RSI, nel suo pannello
+                    "points": [{"timestamp": _ms(overlay.t1), "value": float(overlay.r1)},
+                               {"timestamp": _ms(overlay.t2), "value": float(overlay.r2)}],
+                    "styles": {"line": {"color": color, "size": 2}}})
+        lab = {"line": {"color": color}, "polygon": {"color": color},
+               "text": {"color": "#0b1120", "backgroundColor": color, "borderColor": color, "size": 11, "weight": 700}}
+        chg = overlay.p2 / overlay.p1 - 1
+        pts = [(overlay.t1, overlay.p1, overlay.r1, f"{overlay.p1:,.2f}"),
+               (overlay.t2, overlay.p2, overlay.r2, f"{overlay.p2:,.2f} ({chg:+.1%})")]
+        if getattr(overlay, "tm", None) is not None:        # divergenza su 3 punti
+            pts.insert(1, (overlay.tm, overlay.pm, overlay.rm, f"{overlay.pm:,.2f}"))
+        for tt, pp, rr, txt in pts:
+            # etichetta del prezzo sul punto del prezzo, etichetta dell'RSI sul punto dell'RSI
             out.append({"name": "simpleAnnotation", "points": [{"timestamp": _ms(tt), "value": float(pp)}],
-                        "extendData": f"{'LL' if bull else 'HH'} · RSI {rr:.0f}" if tt == overlay.t2 else f"RSI {rr:.0f}",
-                        "styles": {"line": {"color": color}, "polygon": {"color": color},
-                                   "text": {"color": "#0b1120", "backgroundColor": color, "borderColor": color,
-                                            "size": 11, "weight": 700}}})
+                        "extendData": txt, "styles": lab})
+            out.append({"name": "simpleAnnotation", "pane": "rsi", "points": [{"timestamp": _ms(tt), "value": float(rr)}],
+                        "extendData": f"RSI {rr:.0f}", "styles": lab})
     elif isinstance(overlay, ind.Channel):
         w = ind.to_weekly(daily).loc[overlay.start : overlay.end]
         x = np.array([0.0, len(w) - 1.0])
@@ -127,9 +138,11 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
 def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str = "W", *,
                   intraday: pd.DataFrame | None = None, live: bool = False, updated: str = "",
                   drawings: list[dict] | None = None, note: str = "", context: str | None = None,
-                  subtitle: str = "", height: int = 480, key: str = "chart", status: dict | None = None,
-                  prefs: dict | None = None, dirty: bool = False, in_watchlist: bool = False):
+                  subtitle: str = "", height: int = 400, key: str = "chart", status: dict | None = None,
+                  prefs: dict | None = None, dirty: bool = False, in_watchlist: bool = False,
+                  view_from: pd.Timestamp | None = None):
     """Mostra il grafico (height = altezza dell'area prezzi; i pannelli indicatori si aggiungono sotto).
+    view_from: il grafico si apre mostrando da quella data in poi (altrimenti le ultime barre).
     Il timeframe si sceglie con i pulsanti nella barra del grafico (evento "tf").
     Ritorna l'ultima azione del grafico: save_drawings, save_gallery, prefs, tf o watch (oppure None)."""
     notice = ""
@@ -153,7 +166,7 @@ def drawing_chart(daily: pd.DataFrame, symbol: str, overlay=None, timeframe: str
         sub = t("chart.sub", tf=t(f"tf.{tf}"), d=when.strftime("%Y-%m-%d %H:%M") if tf in INTRADAY else when.date(),
                 c=f"{last[4]:.2f}")
     return _get_component()(
-        candles=cs, overlays=ovs, symbol=symbol, timeframe=tf, subtitle=sub, note=note, live=live,
+        candles=cs, overlays=ovs, view_from=_ms(view_from) if view_from is not None else None, symbol=symbol, timeframe=tf, subtitle=sub, note=note, live=live,
         context=context, height=height, log=True, status=status, prefs=prefs, lang=lang, dirty=dirty,
         notice=notice, in_watchlist=in_watchlist,
         # stesso titolo/timeframe/lingua: il grafico NON si ricrea, riceve solo le candele nuove

@@ -675,7 +675,8 @@ def show_recent(setup_: dict, key: str) -> None:
     st.caption(t("rc.summary", n=len(rec), a=act, m=f"{rec['since'].mean():+.1%}", up=f"{(rec['since'] > 0).mean():.0%}", w=weeks))
     view = pd.DataFrame({
         t("rc.c_date"): rec["signal_date"], "Ticker": rec["symbol"], t("rc.c_name"): rec["name"],
-        t("rc.c_status"): [t("rc.active") if a else t("rc.ended", d=e) for a, e in zip(rec["active"], rec["ended"])],
+        t("rc.c_status"): [t("rc.active") if a else t("rc.ended", d=e) + (" · " + t(f"rc.why_{w}") if w else "")
+                           for a, e, w in zip(rec["active"], rec["ended"], rec.get("why", pd.Series([""] * len(rec))))],
         t("rc.c_close0"): rec["close_signal"], t("rc.c_close"): rec["close_now"], t("rc.c_since"): rec["since"],
         t("rc.c_best"): rec["best"], t("rc.c_worst"): rec["worst"],
         t("rc.c_cap"): [ui._big(x) if x is not None and x == x else "" for x in rec["market_cap"]],

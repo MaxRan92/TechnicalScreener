@@ -92,6 +92,8 @@ def _candidates(archive, rng: np.random.Generator) -> list[str]:
     file da scaricare): ogni tanto si cambia gruppo, così i grafici restano vari."""
     idx = archive.index()
     idx = idx[idx["n"] >= MIN_BEFORE + MIN_AFTER + 20]
+    from .history import BENCHMARKS
+    idx = idx[~idx["symbol"].isin(BENCHMARKS)]                  # gli indici di confronto non sono titoli
     syms = idx["symbol"].tolist()
     rng.shuffle(syms)
     loaded = set(getattr(archive, "_shards", {}))
