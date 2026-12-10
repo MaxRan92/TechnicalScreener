@@ -302,7 +302,7 @@ setups:
       min_gap: 6
       max_gap: 52
       within_bars: 6
-      rsi_zone: 40.0
+      rsi_zone: 30.0
       min_rsi_diff: 5.0
       min_rsi_slope: 1.0
       line_tolerance: 0.01
