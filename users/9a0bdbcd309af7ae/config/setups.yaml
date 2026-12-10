@@ -420,46 +420,6 @@ setups:
   sort_by: div_age
   sort_ascending: true
   enabled: false
-- name: RSI bullish divergence – weekly, 3 points
-  description: 'Three lower lows in price with three higher lows in the 14-week RSI,
-    all on the two trendlines: the first low in deep oversold territory (RSI ≤ 30),
-    a middle low and the last low, each lower than the one before, with the RSI higher
-    each time. The middle point is at most 3% from the price line and 3 RSI points
-    from the RSI line. Lows 6–78 weeks apart, price line tolerance 2.5%, no new low
-    since. In theory stronger than the two-point divergence: compare them in Systematic.'
-  tags:
-  - Weekly
-  - Divergence
-  - Reversal
-  pattern: rsi_divergence
-  filters:
-    min_avg_volume: 500000
-    min_avg_dollar_volume: 10000000
-    min_market_cap: 2000000000
-    min_price: 5
-    min_history_days: 300
-  conditions:
-  - type: rsi_divergence
-    params:
-      kind: bullish
-      timeframe: W
-      rsi_length: 14
-      pivot_bars: 2
-      min_gap: 6
-      max_gap: 78
-      within_bars: 6
-      rsi_zone: 30.0
-      min_rsi_diff: 5.0
-      min_rsi_slope: 1.0
-      line_tolerance: 0.025
-      min_price_diff: 0.05
-      confirm: false
-      points: '3'
-      mid_tolerance: 0.03
-      mid_rsi_tolerance: 3.0
-  sort_by: div_age
-  sort_ascending: true
-  enabled: false
 seeded_templates:
 - Bull flag
 - Pullback to the 50-day in an uptrend
