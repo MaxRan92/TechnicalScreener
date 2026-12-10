@@ -373,7 +373,7 @@ setups:
       rsi_length: 14
       pivot_bars: 2
       min_gap: 6
-      max_gap: 208
+      max_gap: 52
       within_bars: 6
       rsi_zone: 30.0
       min_rsi_diff: 5.0
