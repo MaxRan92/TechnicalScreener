@@ -1,0 +1,55 @@
+name: Sposta i dati utenti nel repo privato
+
+# Da avviare a mano, una volta sola (Actions → questo workflow → Run workflow).
+# Copia i dati degli utenti (access.json, alerts/, users/) dal ramo "userdata" di questo repository
+# al repository privato indicato nella variabile DATA_REPO, ramo "userdata". Non cancella nulla:
+# il ramo userdata di questo repository va eliminato a mano dopo aver controllato che l'app funzioni.
+
+on:
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  migrate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Controlla le impostazioni
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          HAS_TOKEN: ${{ secrets.DATA_TOKEN != '' }}
+        run: |
+          if [ -z "$DATA_REPO" ]; then echo "::error::Manca la variabile DATA_REPO (Settings → Secrets and variables → Actions → Variables)."; exit 1; fi
+          if [ "$HAS_TOKEN" != "true" ]; then echo "::error::Manca il secret DATA_TOKEN (Settings → Secrets and variables → Actions → Secrets)."; exit 1; fi
+
+      - name: Dati attuali (ramo userdata di questo repo)
+        uses: actions/checkout@v4
+        with:
+          ref: userdata
+          path: old
+
+      - name: Copia nel repo privato
+        env:
+          DATA_REPO: ${{ vars.DATA_REPO }}
+          DATA_TOKEN: ${{ secrets.DATA_TOKEN }}
+        run: |
+          mkdir new && cd new
+          git init -q -b userdata
+          git config user.name "github-actions[bot]"
+          git config user.email "41898729+github-actions[bot]@users.noreply.github.com"
+          for p in access.json alerts users; do
+            if [ -e "../old/$p" ]; then cp -r "../old/$p" .; fi
+          done
+          git add -A
+          git commit -qm "Dati utenti spostati da ${GITHUB_REPOSITORY} (ramo userdata)"
+          git remote add origin "https://x-access-token:${DATA_TOKEN}@github.com/${DATA_REPO}.git"
+          if ! git ls-remote origin >/dev/null 2>&1; then
+            echo "::error::Non riesco ad accedere a ${DATA_REPO}: controlla che il token DATA_TOKEN abbia accesso a quel repository (Contents: Read and write)."; exit 1
+          fi
+          if git ls-remote --exit-code --heads origin userdata >/dev/null 2>&1; then
+            echo "::error::Il ramo userdata esiste già in ${DATA_REPO}: non lo sovrascrivo."; exit 1
+          fi
+          git push -q origin userdata
+          echo "Copiati $(git ls-files | wc -l) file in ${DATA_REPO} (ramo userdata)."
