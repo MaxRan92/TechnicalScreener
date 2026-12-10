@@ -97,7 +97,7 @@ Configurazione (una volta, gratis con Gmail):
 2. GitHub → repository → Settings → **Secrets and variables → Actions** → *New repository secret*: `SMTP_USER` (il tuo indirizzo Gmail) e `SMTP_PASSWORD` (la password per le app). Nella scheda *Variables* aggiungi `APP_URL` = indirizzo dell'app (per il link nella mail).
 3. Streamlit → Secrets: sezione `[smtp]` con `user` e `password` (servono solo per la mail di prova) e, in `[cloud]`, `app_url`.
 
-Il workflow parte alle 20:05 e alle 21:05 UTC per seguire l'ora legale americana: l'esecuzione che cade prima della chiusura non fa nulla, e le mail partono una sola volta per seduta (registro in `alerts/sent.json` nel branch `userdata`). Nei giorni di borsa chiusa non parte nessuna mail.
+Il workflow parte alle 20:05 e alle 21:05 UTC per seguire l'ora legale americana: l'esecuzione che cade prima della chiusura non fa nulla, e le mail partono una sola volta per seduta (registro in `alerts/sent.json` nel branch `userdata` del repository dei dati). Nei giorni di borsa chiusa non parte nessuna mail.
 
 ## Lingua
 
@@ -222,7 +222,7 @@ In the **Alerts** tab you can set up as many alerts as you like. For each one: t
 the new ones), the recipients and the time: right after the US close (sent by "Aggiorna prezzi") or at a fixed
 Italian-time hour (sent by the **Alert a orario** workflow, which runs every hour on weekdays and stops within a few
 seconds when no alert is due; it uses the latest prices of the "prices" release). Each alert is sent once per session
-(log in alerts/sent.json on the userdata branch). The old single-alert settings are converted automatically.
+(log in alerts/sent.json on the userdata branch of the data repository). The old single-alert settings are converted automatically.
 
 ## Systematic (backtest of a trading system)
 

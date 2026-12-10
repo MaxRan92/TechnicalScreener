@@ -85,7 +85,10 @@ if CLOUD:
     ADMINS = {e.strip().lower() for e in _secret("cloud", "admins", [])}
     IS_ADMIN = EMAIL in ADMINS
     if "root_store" not in st.session_state:
-        st.session_state["root_store"] = GitHubStore(GH_REPO, GH_TOKEN, _secret("github", "data_branch", "userdata"))
+        # dati degli utenti: repository privato a parte (data_repo); senza, il ramo "userdata" del repo del codice
+        st.session_state["root_store"] = GitHubStore(_secret("github", "data_repo") or GH_REPO,
+                                                     _secret("github", "data_token") or GH_TOKEN,
+                                                     _secret("github", "data_branch", "userdata"))
     ROOT_STORE = st.session_state["root_store"]
     if not IS_ADMIN and EMAIL not in [e.lower() for e in access_emails(ROOT_STORE)]:
         login_page(t("login.denied", email=EMAIL))

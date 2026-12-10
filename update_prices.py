@@ -121,10 +121,12 @@ def send_alerts(userdata: Path | None, default_cfg: dict, slot: str = "close",
             print(f"Alert: l'ultima seduta nel database è {day}, non oggi ({today}): mercato chiuso, nessuna email.")
             return
     log, done = None, {}
-    repo, token = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("ALERTS_TOKEN")
+    # registro degli invii nel repository dei dati (DATA_REPO, privato); senza, il ramo userdata di questo repo
+    repo = os.environ.get("DATA_REPO") or os.environ.get("GITHUB_REPOSITORY")
+    token = os.environ.get("ALERTS_TOKEN")
     if repo and token:
         from scanner.storage import GitHubStore
-        log = GitHubStore(repo, token, "userdata")
+        log = GitHubStore(repo, token, os.environ.get("DATA_BRANCH") or "userdata")
         try:
             done = json.loads(log.read_text("alerts/sent.json") or "{}").get("alerts") or {}
         except Exception:

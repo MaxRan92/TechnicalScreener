@@ -5,11 +5,14 @@ Entrano solo le persone che autorizzi tu, con il loro account Google. Ognuno ha 
 I prezzi si aggiornano da soli ogni sera dopo la chiusura del mercato USA.
 
 ```
-GitHub (repository privato)
- ├─ branch main ........ il codice
- ├─ branch userdata .... dati degli utenti (creato in automatico) + lista accessi
- ├─ Actions ............ ogni sera aggiorna il database prezzi
- └─ Release "prices" ... file con i prezzi, letti dall'app
+GitHub
+ ├─ repository del codice (anche pubblico)
+ │   ├─ branch main ........ il codice
+ │   ├─ Actions ............ ogni sera aggiorna il database prezzi
+ │   └─ Release "prices" ... file con i prezzi, letti dall'app
+ └─ repository dei dati (privato, facoltativo: vedi "Codice pubblico, dati privati")
+     └─ branch userdata .... dati degli utenti (creato in automatico) + lista accessi
+        (senza repository dei dati: branch userdata nel repository del codice, che allora va tenuto privato)
 Streamlit Community Cloud ... esegue l'app
 Google ...................... gestisce l'accesso (login)
 ```
@@ -80,6 +83,7 @@ admins = ["tua.email@gmail.com"]   # chi può autorizzare utenti e avviare l'agg
 repo = "tuoutente/setup-scanner"
 token = "github_pat_..."           # passo 3
 data_branch = "userdata"
+# data_repo = "tuoutente/setup-scanner-data"   # solo con i dati in un repository privato a parte
 
 [auth]
 redirect_uri = "https://setup-scanner-massimo.streamlit.app/oauth2callback"
@@ -123,3 +127,25 @@ La sera successiva, il database prezzi include anche i titoli delle loro watchli
 | "L'account … non è autorizzato" | Aggiungi l'email nella scheda Utenti, oppure in `admins` nei secrets. |
 | Salvataggi che danno errore 401/403 | Token GitHub scaduto o senza i permessi Contents/Actions in scrittura: rigeneralo (passo 3) e aggiorna i secrets (Streamlit → app → Settings → Secrets). |
 | Workflow fallito per errori di Yahoo | Capita raramente (limiti di richieste): rilancialo; i prezzi del giorno precedente restano disponibili. |
+
+
+## Codice pubblico, dati privati
+
+Se il repository del codice è **pubblico**, i dati degli utenti (lista accessi con le email, setup, watchlist,
+disegni) vanno tenuti in un **secondo repository privato**. Una volta sola:
+
+1. **Nuovo repository privato** su GitHub: **+ → New repository**, nome `setup-scanner-data` (o simile),
+   visibilità **Private**, nessun README → **Create repository**.
+2. **Token**: GitHub → foto in alto a destra → **Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens** → apri il token dell'app → **Repository access**: aggiungi il nuovo repository →
+   **Repository permissions → Contents: Read and write** → **Update**. Il valore del token non cambia.
+3. Nel repository del **codice** → **Settings → Secrets and variables → Actions**:
+   - scheda **Secrets → New repository secret**: nome `DATA_TOKEN`, valore = il token (lo stesso di `[github] token`
+     nei Secrets di Streamlit);
+   - scheda **Variables → New repository variable**: nome `DATA_REPO`, valore `tuoutente/setup-scanner-data`.
+4. **Actions → Sposta i dati utenti nel repo privato → Run workflow**: copia `access.json`, `alerts/` e `users/`
+   nel nuovo repository (ramo `userdata`). Se qualcosa manca, il log dice cosa.
+5. **Streamlit → app → Settings → Secrets**: nella sezione `[github]` aggiungi
+   `data_repo = "tuoutente/setup-scanner-data"` → **Save** (l'app riparte da sola).
+6. Apri l'app e controlla che setup, watchlist e utenti autorizzati ci siano.
+7. Solo allora, nel repository del codice: **Branches** → cestino accanto a `userdata`.
