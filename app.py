@@ -2477,6 +2477,21 @@ def sy_systems(setups_list: list[dict]) -> None:
                 st.rerun()
 
 
+def sy_report_button(where, setup: dict, b: dict, rules: dict, sample: dict, port: dict, one: bool, info: dict) -> None:
+    """Icona per scaricare il report PDF della simulazione mostrata (creato solo al clic, in un thread a parte).
+    Il report è sempre in inglese, qualunque sia la lingua dell'app."""
+
+    def make() -> bytes:
+        from scanner import report
+        with i18n.forced_lang("en"):
+            return report.build_pdf(setup, b, rules, sample, port, one, info)
+
+    slug = "".join(ch if ch.isalnum() else "_" for ch in setup.get("name", "setup")).strip("_")[:50] or "setup"
+    where.download_button(t("rp.button"), make, file_name=f"systematic_{slug}_{pd.Timestamp.now():%Y%m%d}.pdf",
+                          mime="application/pdf", icon=":material/picture_as_pdf:", help=t("rp.button_help"),
+                          on_click="ignore", key="sy_pdf", width="stretch")
+
+
 def sy_save(setup_name: str, b: dict) -> None:
     ss = st.session_state
     st.html(ui.section(t("sy.save_title")))
@@ -2549,10 +2564,16 @@ with tab_sys:
                     extra.append(t("sy.summary_wide", n=f"{bt['n_wide']:,}", x=f"{st.session_state['sy_ml']:g}%"))
                 if bt["stats"].get("n_open"):
                     extra.append(t("sy.summary_open", n=bt["stats"]["n_open"]))
-                st.caption(" · ".join(extra))
-                if sy_state.get("status") != "done":
-                    st.caption("⚠️ " + t("sy.partial", done=f"{int(sy_state.get('done', 0)):,}",
-                                          total=f"{int(sy_state.get('total', 0)):,}", n=f"{int(sy_state.get('n_signals', 0)):,}"))
+                partial = "" if sy_state.get("status") == "done" else t(
+                    "sy.partial", done=f"{int(sy_state.get('done', 0)):,}", total=f"{int(sy_state.get('total', 0)):,}",
+                    n=f"{int(sy_state.get('n_signals', 0)):,}")
+                r1, r2 = st.columns([5, 1], vertical_alignment="center")
+                r1.caption(" · ".join(extra))
+                sy_report_button(r2, sy_setup, bt, rules, sample, port, bool(st.session_state["sy_one"]),
+                                 {"n": sy_state.get("n_signals", 0), "archive": sy_state.get("archive") or str(stamp_h),
+                                  "when": sy_state.get("finished"), "partial": partial})
+                if partial:
+                    st.caption("⚠️ " + partial)
                 sy_kpis(bt)
                 sy_charts(bt, sy_d, ver, rules, sample, sy_name)
                 sy_save(sy_name, bt)

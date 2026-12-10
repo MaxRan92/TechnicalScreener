@@ -210,3 +210,28 @@ def test_three_point_divergence_is_stricter_and_consistent():
             assert ov.tm is not None and ov.p1 > ov.pm > ov.p2 and ov.r1 < ov.rm < ov.r2
         n3 += len(s3)
         assert len(s3) <= len(s2) + 2
+
+
+def test_pdf_report_both_languages():
+    """Il report PDF si crea in inglese e in italiano, anche senza event study né confronto con l'S&P 500."""
+    from scanner import i18n, library, report
+    rng = np.random.default_rng(3)
+    n = 120
+    entry = np.sort(rng.integers(12_000, 20_000, n))
+    tr = pd.DataFrame({"symbol": [f"T{i % 9}" for i in range(n)], "sig_day": entry - 1, "entry_day": entry,
+                       "exit_day": entry + rng.integers(3, 40, n), "entry_px": rng.uniform(5, 300, n),
+                       "reason": rng.choice([0, 1, 3], n), "ret": rng.normal(0.01, 0.08, n)})
+    tr["exit_px"] = tr["entry_px"] * (1 + tr["ret"])
+    tr["r"], tr["bars"] = tr["ret"] / 0.05, tr["exit_day"] - tr["entry_day"]
+    tr["mfe"], tr["mae"] = tr["ret"].clip(lower=0) + 0.02, tr["ret"].clip(upper=0) - 0.02
+    port = {"capital": 10_000, "max_pos": 5, "size": 0.2, "cash": "none"}
+    bt = {"trades": tr, "stats": sy.stats(tr), "port": sy.portfolio(tr, 10_000, 5, 0.2),
+          "mc": sy.portfolio_mc(tr, 10_000, 5, 0.2, runs=20), "years": sy.by_year(tr), "drift": None, "ctrl_drift": None,
+          "ctrl_stats": {}, "after": {}, "n_symbols": 9, "dropped": 0, "n_noentry": 0}
+    rules = {"direction": "long", "entry": "open", "sl_type": "pct", "sl": 0.05, "tp_type": "none", "trail_type": "none",
+             "time_unit": "d", "time": 30, "cost": 0.001}
+    sample = {"from": 0, "to": 99_999, "mode": "all"}
+    for lang in ("en", "it"):
+        with i18n.forced_lang(lang):
+            pdf = report.build_pdf(library.TEMPLATES[0], bt, rules, sample, port, True, {"n": n})
+        assert pdf[:5] == b"%PDF-" and len(pdf) > 20_000

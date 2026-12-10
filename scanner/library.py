@@ -249,6 +249,26 @@ def _group(title: str, rows: list[tuple[str, str]]) -> str:
     return f'<div class="lib-group"><div class="lib-gt">{html.escape(title)}</div>{"".join(_kv(a, b) for a, b in rows)}</div>'
 
 
+def specs_rows(setup: dict) -> list[tuple[str, list[tuple[str, str]]]]:
+    """Filtri e condizioni del setup come gruppi di righe (etichetta, valore)."""
+    f = setup.get("filters", {})
+    from .i18n import t
+    groups = [(t("sb.liquidity"), [
+        (t("rp.f_mcap"), "≥ $" + _money(f.get("min_market_cap", 0))),
+        (t("rp.f_vol"), "≥ " + _money(f.get("min_avg_volume", 0))),
+        (t("rp.f_dvol"), "≥ $" + _money(f.get("min_avg_dollar_volume", 0))),
+        (t("rp.f_price"), f"≥ ${float(f.get('min_price', 0)):g}"),
+        (t("rp.f_hist"), f"≥ {int(f.get('min_history_days', 0))}"),
+    ])]
+    for c in setup.get("conditions", []):
+        specs = PARAM_SPECS.get(c["type"], {})
+        p = c.get("params", {})
+        rows = [(pick(s_.get("label", k)), _val(s_, p.get(k))) for k, s_ in specs.items() if k in p]
+        title = pick(CONDITION_LABELS.get(c["type"], c["type"]))
+        groups.append((("NOT · " + title) if c.get("negate") else title, rows))
+    return groups
+
+
 def specs_html(setup: dict) -> str:
     f = setup.get("filters", {})
     groups = [_group("Liquidity filters", [

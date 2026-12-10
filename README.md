@@ -246,6 +246,9 @@ Tab **Systematic**, next to Leaderboard. Pick a setup, define the rules, read th
    portfolio equity curve with drawdown (max positions, size per trade, compounding), average price path after the
    signal (event study), returns by year, exit reasons and MAE/MFE, stop × target optimizer (heatmap), trade list
    with chart and CSV. Systems can be saved and reloaded (`systematic/systems.json`).
+   The **PDF report** icon next to the results downloads a report (`scanner/report.py`, reportlab) with the setup
+   and its parameters, trade rules, sample, portfolio settings, all KPIs, Monte Carlo, the charts, the 150 most
+   recent trades and the notes on the limits. It is built only when clicked, always in English.
 
 Archive universe: `build_history.py` takes **all US stocks listed today, of any size** (warrants, units, rights,
 notes and preferreds excluded), plus the tickers followed by the users. No filter on today's values (market cap,

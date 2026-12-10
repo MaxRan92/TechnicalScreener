@@ -924,12 +924,75 @@ S: dict[str, tuple[str, str]] = {
                "setup si è spento quel giorno; per le divergenze anche il motivo: scaduta (il secondo minimo è diventato più vecchio di quanto il setup ammette) o nuovo minimo (il prezzo è sceso sotto il secondo minimo). "
                "Dal segnale: dalla chiusura del giorno del segnale all'ultima chiusura; massimo/minimo: il massimo più alto e "
                "il minimo più basso da allora. Clicca una riga per vedere il grafico con la figura com'era al giorno del segnale."),
+    # ---------------------------------------------------------------- report PDF (Systematic)
+    "rp.button": ("PDF report", "Report PDF"),
+    "rp.button_help": ("Download a PDF with the setup, the rules, the sample, the portfolio, the statistics, the charts and the "
+                       "trades of this simulation.",
+                       "Scarica un PDF (in inglese) con il setup, le regole, il campione, il portafoglio, le statistiche, i grafici "
+                       "e i trade di questa simulazione."),
+    "rp.title": ("Systematic report", "Report Systematic"),
+    "rp.f_mcap": ("Market cap", "Capitalizzazione"),
+    "rp.f_vol": ("Avg. volume 20d (shares)", "Volume medio 20g (azioni)"),
+    "rp.f_dvol": ("Avg. dollar volume", "Controvalore medio"),
+    "rp.f_price": ("Price", "Prezzo"),
+    "rp.f_hist": ("History (sessions)", "Storico (sedute)"),
+    "rp.csv": ("The full list is in the CSV download of the Systematic tab.",
+               "La lista completa è nel download CSV della scheda Systematic."),
+    "rp.generated": ("Generated on {d}", "Creato il {d}"),
+    "rp.summary": ("Summary", "Sintesi"),
+    "rp.setup": ("Setup", "Setup"),
+    "rp.signals": ("Historical signals", "Segnali storici"),
+    "rp.signals_txt": ("{n} signals found in the history archive (archive of {a}, search completed on {d}).",
+                       "{n} segnali trovati nell'archivio storico (archivio del {a}, ricerca completata il {d})."),
+    "rp.vs_random": ("Random entries with the same rules and period: average {m} per trade; the setup adds {e}.",
+                     "Ingressi a caso con le stesse regole e periodo: media {m} per trade; il setup aggiunge {e}."),
+    "rp.vs_spy": ("After 120 sessions the signals moved {s} on average (median {sm}); the S&P 500 on the same days {b} (median {bm}).",
+                  "Dopo 120 sedute i segnali si sono mossi in media del {s} (mediana {sm}); l'S&P 500 negli stessi giorni del {b} (mediana {bm})."),
+    "rp.per_trade": ("Per-trade statistics", "Statistiche per trade"),
+    "rp.portfolio": ("Portfolio", "Portafoglio"),
+    "rp.skipped": ("Trades skipped (positions full)", "Trade saltati (posizioni piene)"),
+    "rp.years": ("Years", "Anni"),
+    "rp.interest": ("Interest on cash", "Interessi sulla liquidità"),
+    "rp.trades": ("Trades ({n} most recent of {tot})", "Trade ({n} più recenti su {tot})"),
+    "rp.notes": ("Notes and limits", "Note e limiti"),
+    "rp.n_exec": ("Execution is simulated on daily bars: inside a bar the path is open → low → high → close (up bar) or open → "
+                  "high → low → close (down bar); a gap beyond the stop or the target fills at the open. Costs per side as set.",
+                  "L'esecuzione è simulata sulle barre giornaliere: dentro una barra il percorso è apertura → minimo → massimo → "
+                  "chiusura (barra rialzista) o apertura → massimo → minimo → chiusura (ribassista); un gap oltre lo stop o il "
+                  "target viene eseguito all'apertura. Costi per lato come impostati."),
+    "rp.n_cluster": ("Signals often arrive in clusters (the same weeks): the trades are not independent, so the confidence "
+                     "interval and the t-stat are optimistic.",
+                     "I segnali arrivano spesso a grappoli (nelle stesse settimane): i trade non sono indipendenti, quindi "
+                     "l'intervallo di confidenza e il t-stat sono ottimistici."),
+    "rp.n_past": ("A backtest describes the past; it does not guarantee future results. This report is not investment advice.",
+                  "Un backtest descrive il passato; non garantisce risultati futuri. Questo report non è una consulenza di investimento."),
 }
 
 
 # --------------------------------------------------------------------------- lingua corrente
+_FORCED = __import__("threading").local()
+
+
+class forced_lang:
+    """Usa una lingua precisa in questo thread (es. per il report PDF, creato fuori dalla pagina)."""
+
+    def __init__(self, lang: str):
+        self.lang = lang
+
+    def __enter__(self):
+        self.prev = getattr(_FORCED, "lang", None)
+        _FORCED.lang = self.lang
+        return self
+
+    def __exit__(self, *a):
+        _FORCED.lang = self.prev
+
+
 def get_lang() -> str:
     """Lingua della sessione Streamlit in corso; inglese fuori da Streamlit."""
+    forced = getattr(_FORCED, "lang", None)
+    if forced in LANGS:
+        return forced
     try:
         from streamlit import runtime
 
