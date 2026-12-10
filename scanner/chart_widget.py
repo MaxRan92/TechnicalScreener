@@ -113,8 +113,11 @@ def auto_overlays(daily: pd.DataFrame, overlay) -> list[dict]:
         lab = {"line": {"color": color}, "polygon": {"color": color},
                "text": {"color": "#0b1120", "backgroundColor": color, "borderColor": color, "size": 11, "weight": 700}}
         chg = overlay.p2 / overlay.p1 - 1
-        for tt, pp, rr, txt in ((overlay.t1, overlay.p1, overlay.r1, f"{overlay.p1:,.2f}"),
-                                (overlay.t2, overlay.p2, overlay.r2, f"{overlay.p2:,.2f} ({chg:+.1%})")):
+        pts = [(overlay.t1, overlay.p1, overlay.r1, f"{overlay.p1:,.2f}"),
+               (overlay.t2, overlay.p2, overlay.r2, f"{overlay.p2:,.2f} ({chg:+.1%})")]
+        if getattr(overlay, "tm", None) is not None:        # divergenza su 3 punti
+            pts.insert(1, (overlay.tm, overlay.pm, overlay.rm, f"{overlay.pm:,.2f}"))
+        for tt, pp, rr, txt in pts:
             # etichetta del prezzo sul punto del prezzo, etichetta dell'RSI sul punto dell'RSI
             out.append({"name": "simpleAnnotation", "points": [{"timestamp": _ms(tt), "value": float(pp)}],
                         "extendData": txt, "styles": lab})

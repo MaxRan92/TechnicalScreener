@@ -42,6 +42,9 @@ class Divergence:
     p2: float
     r2: float
     timeframe: str = "D"
+    tm: pd.Timestamp | None = None      # divergenza su 3 punti: il punto di mezzo
+    pm: float | None = None
+    rm: float | None = None
 
 
 @dataclass

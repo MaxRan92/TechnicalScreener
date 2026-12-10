@@ -185,6 +185,11 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
         chg = overlay.p2 / overlay.p1 - 1
         ax.annotate(f"{overlay.p1:,.2f}", (x1, overlay.p1), xytext=(0, off), textcoords="offset points", **lab)
         ax.annotate(f"{overlay.p2:,.2f} ({chg:+.1%})", (x2, overlay.p2), xytext=(0, off), textcoords="offset points", **lab)
+        xm = _xi(overlay.tm) if getattr(overlay, "tm", None) is not None else None
+        if xm is not None:                           # divergenza su 3 punti: anche il punto di mezzo
+            ax.plot([xm], [overlay.pm], marker="o", markersize=9, markerfacecolor="none", markeredgecolor="#facc15",
+                    markeredgewidth=1.4)
+            ax.annotate(f"{overlay.pm:,.2f}", (xm, overlay.pm), xytext=(0, off), textcoords="offset points", **lab)
         lo_, hi_ = ax.get_ylim()                     # spazio per le etichette sotto (o sopra) i due punti
         ax.set_ylim(lo_ - (hi_ - lo_) * 0.09, hi_) if bull else ax.set_ylim(lo_, hi_ + (hi_ - lo_) * 0.09)
         if daily_mode or overlay.timeframe == "W":     # la linea sull'RSI: minimo più alto / massimo più basso
@@ -193,6 +198,10 @@ def chart_png(daily: pd.DataFrame, symbol: str, name: str = "", overlay=None, we
                 axr.plot([xx], [yy], marker="o", markersize=8, markerfacecolor="none", markeredgecolor="#facc15", markeredgewidth=1.3)
             axr.annotate(f"RSI {overlay.r1:.0f}", (x1, overlay.r1), xytext=(0, off), textcoords="offset points", **lab)
             axr.annotate(f"RSI {overlay.r2:.0f}", (x2, overlay.r2), xytext=(0, off), textcoords="offset points", **lab)
+            if xm is not None:
+                axr.plot([xm], [overlay.rm], marker="o", markersize=8, markerfacecolor="none", markeredgecolor="#facc15",
+                         markeredgewidth=1.3)
+                axr.annotate(f"RSI {overlay.rm:.0f}", (xm, overlay.rm), xytext=(0, off), textcoords="offset points", **lab)
     if isinstance(overlay, ind.Base):
         for val, col, ls, lab in ((overlay.resistance, "#f59e0b", "-", "Resistance"),
                                   (overlay.support, "#2dd4bf", "-", "Support"),

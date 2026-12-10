@@ -378,6 +378,25 @@ def scan_ticker(symbol: str, daily: pd.DataFrame, setup: dict, rs: pd.DataFrame 
     return sig.astype(int), ctrl.astype(int)
 
 
+def _end_reason(sym: str, df: pd.DataFrame, setup: dict, meta: dict | None, last_on: int, end: int) -> str:
+    """Perché una divergenza si è spenta: "low" se il prezzo è andato oltre il secondo punto (nuovo minimo, o nuovo
+    massimo per la ribassista), "age" se il secondo punto è diventato troppo vecchio. "" per gli altri setup."""
+    div = next((c for c in setup.get("conditions", []) if c.get("type") == "rsi_divergence" and not c.get("negate")), None)
+    if div is None:
+        return ""
+    try:
+        res = evaluate(sym, df.iloc[:last_on + 1], setup, meta)
+        ov = (res or {}).get("_overlay")
+        if not isinstance(ov, ind.Divergence):
+            return ""
+        seg = df.loc[pd.Timestamp(ov.t2):].iloc[:max(1, end - int(df.index.searchsorted(pd.Timestamp(ov.t2))) + 1)]
+        bull = ov.kind == "bullish"
+        broke = (seg["Low"].min() < ov.p2) if bull else (seg["High"].max() > ov.p2)
+        return "low" if broke else "age"
+    except Exception:
+        return ""
+
+
 def recent_signals(prices: dict[str, pd.DataFrame], setup: dict, universe: pd.DataFrame | None = None,
                    weeks: int = 8, rs: pd.DataFrame | None = None) -> pd.DataFrame:
     """Tutti i segnali delle ultime `weeks` settimane sui prezzi dello scanner, anche quelli non più accesi.
@@ -414,11 +433,26 @@ def recent_signals(prices: dict[str, pd.DataFrame], setup: dict, universe: pd.Da
                         first = d_
             off = np.flatnonzero(~ok[g + 1:])
             end = None if not len(off) else int(grid[g + 1 + off[0]])
+            why = ""
+            if end is not None:
+                last_on = int(grid[g + off[0]])            # ultimo punto (della griglia) con il setup acceso
+                if freq == "W":                            # come lo scanner: primo giorno spento
+                    with ind.reuse_base_choice():
+                        for d_ in range(last_on + 1, end):
+                            try:
+                                if evaluate(sym, df.iloc[:d_ + 1], setup, meta) is None:
+                                    end = d_
+                                    break
+                            except Exception:
+                                end = d_
+                                break
+                            last_on = d_
+                why = _end_reason(sym, df, setup, meta, last_on, end)
             c0 = float(df["Close"].iloc[first])
             after = df.iloc[first + 1:]
             rows.append({
                 "signal_date": str(df.index[first].date()), "symbol": sym, "name": (meta or {}).get("name", ""),
-                "active": end is None, "ended": str(df.index[end].date()) if end is not None else "",
+                "active": end is None, "ended": str(df.index[end].date()) if end is not None else "", "why": why,
                 "close_signal": c0, "close_now": float(df["Close"].iloc[-1]),
                 "since": float(df["Close"].iloc[-1] / c0 - 1),
                 "best": float(after["High"].max() / c0 - 1) if len(after) else 0.0,

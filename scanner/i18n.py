@@ -907,6 +907,8 @@ S: dict[str, tuple[str, str]] = {
     "rc.c_status": ("Status", "Stato"),
     "rc.active": ("Active", "Attivo"),
     "rc.ended": ("Ended {d}", "Finito il {d}"),
+    "rc.why_age": ("expired", "scaduta"),
+    "rc.why_low": ("new low", "nuovo minimo"),
     "rc.c_close0": ("Close at signal", "Chiusura al segnale"),
     "rc.c_close": ("Last close", "Ultima chiusura"),
     "rc.c_since": ("Since signal", "Dal segnale"),
@@ -915,11 +917,11 @@ S: dict[str, tuple[str, str]] = {
     "rc.c_cap": ("Market cap", "Capitalizzazione"),
     "rc.c_sector": ("Sector", "Settore"),
     "rc.cap": ("Same rules and same signal dates as the list of active stocks, on the scanner's prices. Ended = the setup "
-               "switched off that day (e.g. the divergence got old or the price made a new low). Since signal: from the close "
+               "switched off that day; for divergences also why: expired (the second low got older than the setup allows) or new low (the price went below the second low). Since signal: from the close "
                "of the signal day to the last close; best/worst: highest high and lowest low since then. Click a row to see "
                "the chart with the pattern as it was on the signal day.",
                "Stesse regole e stesse date del segnale dell'elenco dei titoli attivi, sui prezzi dello scanner. Finito = il "
-               "setup si è spento quel giorno (es. la divergenza è diventata vecchia o il prezzo ha fatto un nuovo minimo). "
+               "setup si è spento quel giorno; per le divergenze anche il motivo: scaduta (il secondo minimo è diventato più vecchio di quanto il setup ammette) o nuovo minimo (il prezzo è sceso sotto il secondo minimo). "
                "Dal segnale: dalla chiusura del giorno del segnale all'ultima chiusura; massimo/minimo: il massimo più alto e "
                "il minimo più basso da allora. Clicca una riga per vedere il grafico con la figura com'era al giorno del segnale."),
 }

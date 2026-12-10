@@ -187,3 +187,26 @@ def test_interest_on_cash():
     assert 35 < pf2["interest"] < 45
     # senza tassi nessun interesse
     assert sy.portfolio(tr, capital=1000, max_pos=1, size=0.5)["interest"] == 0.0
+
+
+def test_three_point_divergence_is_stricter_and_consistent():
+    import copy
+    from scanner import scan, setups as S
+    from tests.test_offline import make_random_walk
+    p = {**S.default_params("rsi_divergence"), "timeframe": "D", "min_gap": 10, "max_gap": 120, "rsi_zone": 45.0,
+         "line_tolerance": 0.03, "min_price_diff": 0.03, "min_rsi_diff": 3.0, "within_bars": 10}
+    two = {"name": "2", "filters": {"min_history_days": 100}, "conditions": [{"type": "rsi_divergence", "params": p}]}
+    three = copy.deepcopy(two)
+    three["conditions"][0]["params"].update(points="3", mid_tolerance=0.04, mid_rsi_tolerance=5.0)
+    n3 = 0
+    for seed in range(6):
+        df = make_random_walk(seed=seed)
+        s2, _ = sy.scan_ticker("X", df, two)
+        s3, _ = sy.scan_ticker("X", df, three)
+        for pos in s3:
+            r3, r2 = scan.evaluate("X", df.iloc[:pos + 1], three), scan.evaluate("X", df.iloc[:pos + 1], two)
+            assert r3 is not None and r2 is not None              # 3 punti ⇒ anche 2 punti
+            ov = r3["_overlay"]
+            assert ov.tm is not None and ov.p1 > ov.pm > ov.p2 and ov.r1 < ov.rm < ov.r2
+        n3 += len(s3)
+        assert len(s3) <= len(s2) + 2

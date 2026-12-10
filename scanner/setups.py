@@ -467,6 +467,15 @@ def cond_flag(daily, weekly, p):
                        "min": 0.0, "max": 5.0, "step": 0.1, "pct": True},
     "confirm": {"label": _l("Confirmed: price closed back beyond the second low/high bar",
                             "Confermata: il prezzo ha chiuso oltre la barra del secondo minimo/massimo"), "bool": True},
+    "points": {"label": _l("Points on the lines", "Punti sulle linee"), "options": {
+        "2": _l("2 points (first and last low/high)", "2 punti (primo e ultimo minimo/massimo)"),
+        "3": _l("3 points: also a middle low/high on both lines", "3 punti: anche un minimo/massimo di mezzo su entrambe le linee")}},
+    "mid_tolerance": {"label": _l("3 points: max distance of the middle point from the price line (%)",
+                                  "3 punti: distanza massima del punto di mezzo dalla linea del prezzo (%)"),
+                      "min": 0.0, "max": 10.0, "step": 0.5, "pct": True},
+    "mid_rsi_tolerance": {"label": _l("3 points: max distance of the middle point from the RSI line (RSI points)",
+                                      "3 punti: distanza massima del punto di mezzo dalla linea dell'RSI (punti di RSI)"),
+                          "min": 0.0, "max": 20.0, "step": 0.5},
 })
 def cond_rsi_divergence(daily, weekly, p):
     """Rialzista: il prezzo fa un minimo più basso (lower low) mentre l'RSI fa un minimo più alto (higher low).
@@ -527,15 +536,43 @@ def cond_rsi_divergence(daily, weekly, p):
                 continue
             if not bull and ((x[j] > p_line * (1 + tol)).any() or (rsi[j] > r_line + 1.0).any()):
                 continue
+        mid = None
+        if str(p.get("points", "2")) == "3":
+            # 3 punti: un minimo (massimo) di mezzo, più basso (alto) del primo e più alto (basso) dell'ultimo,
+            # con l'RSI tra i due, vicino a entrambe le linee. Si sceglie quello più vicino alle linee.
+            mt, mrt = p.get("mid_tolerance", 0.03), p.get("mid_rsi_tolerance", 3.0)
+            best = None
+            for im in piv:
+                if not (i1 + k < im < i2 - k):
+                    continue
+                rm_ = rsi[im]
+                if not np.isfinite(rm_):
+                    continue
+                if bull and not (x[i1] > x[im] > x[i2] and r1 < rm_ < r2):
+                    continue
+                if not bull and not (x[i1] < x[im] < x[i2] and r1 > rm_ > r2):
+                    continue
+                pl = x[i1] + (x[i2] - x[i1]) * (im - i1) / gap
+                rl = r1 + (r2 - r1) * (im - i1) / gap
+                dp, dr = abs(x[im] / pl - 1), abs(rm_ - rl)
+                if dp <= mt + 1e-12 and dr <= mrt + 1e-12:
+                    score = dp / max(mt, 1e-9) + dr / max(mrt, 1e-9)
+                    if best is None or score < best[0]:
+                        best = (score, im)
+            if best is None:
+                continue
+            mid = best[1]
         if p.get("confirm", False):
             c_last = w["Close"].iloc[-1]
             bar = w.iloc[i2]
             if (bull and c_last <= bar["High"]) or (not bull and c_last >= bar["Low"]):
                 return False, {}
         dv = ind.Divergence("bullish" if bull else "bearish", w.index[i1], float(x[i1]), float(r1), w.index[i2],
-                            float(x[i2]), float(r2), p.get("timeframe", "D"))
+                            float(x[i2]), float(r2), p.get("timeframe", "D"),
+                            *((w.index[mid], float(x[mid]), float(rsi[mid])) if mid is not None else ()))
         return True, {"div_rsi1": float(r1), "div_rsi2": float(r2), "div_gap": int(gap), "div_age": int(n - 1 - i2),
-                      "div_price_chg": float(x[i2] / x[i1] - 1), "div_rsi_slope": float(rise / gap * 10), "_overlay": dv}
+                      "div_price_chg": float(x[i2] / x[i1] - 1), "div_rsi_slope": float(rise / gap * 10),
+                      "_overlay": dv}
     return False, {}
 
 
@@ -556,7 +593,8 @@ DEFAULTS = {
     "gap": {"direction": "up", "min_gap_pct": 0.03, "within_bars": 5, "min_volume_multiple": 1.5, "must_hold": True},
     "rsi_divergence": {"kind": "bullish", "timeframe": "D", "rsi_length": 14, "pivot_bars": 3, "min_gap": 15,
                        "max_gap": 80, "within_bars": 10, "rsi_zone": 40.0, "min_rsi_diff": 5.0, "min_rsi_slope": 1.0,
-                       "line_tolerance": 0.005, "min_price_diff": 0.05, "confirm": False},
+                       "line_tolerance": 0.005, "min_price_diff": 0.05, "confirm": False, "points": "2",
+                       "mid_tolerance": 0.03, "mid_rsi_tolerance": 3.0},
     "flag": {"pole_bars": 20, "min_pole_gain": 0.30, "min_flag_bars": 3, "max_flag_bars": 15, "max_pullback": 0.15,
              "max_below_high": 0.05},
 }
