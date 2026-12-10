@@ -887,6 +887,41 @@ S: dict[str, tuple[str, str]] = {
     "sy.lg_port": ("Portfolio", "Portafoglio"),
     "sy.lg_mc90": ("Monte Carlo · 90% of the portfolios", "Monte Carlo · 90% dei portafogli"),
     "sy.lg_mc50": ("Monte Carlo · middle 50%", "Monte Carlo · 50% centrale"),
+    # ---------------------------------------------------------------- scanner: segnali delle ultime settimane
+    "rc.view": ("Show", "Mostra"),
+    "rc.v_active": ("Active now", "Attivi oggi"),
+    "rc.v_recent": ("Signals of the last weeks", "Segnali delle ultime settimane"),
+    "rc.view_help": ("Active now: the stocks that pass the setup today (as always). Signals of the last weeks: every signal of "
+                     "the period, also those no longer active, with what the price did since.",
+                     "Attivi oggi: i titoli che passano il setup oggi (come sempre). Segnali delle ultime settimane: tutti i "
+                     "segnali del periodo, anche quelli non più attivi, con cosa ha fatto il prezzo da allora."),
+    "rc.weeks": ("Period", "Periodo"),
+    "rc.w": ("{n} weeks", "{n} settimane"),
+    "rc.weeks_help": ("How far back to look for signals.", "Quanto indietro cercare i segnali."),
+    "rc.loading": ("Looking for the signals of the period…", "Ricerca dei segnali del periodo…"),
+    "rc.none": ("No signals in the last {n} weeks.", "Nessun segnale nelle ultime {n} settimane."),
+    "rc.summary": ("{n} signals in the last {w} weeks · {a} still active · average change since the signal {m} · {up} up",
+                   "{n} segnali nelle ultime {w} settimane · {a} ancora attivi · variazione media dal segnale {m} · {up} in rialzo"),
+    "rc.c_date": ("Signal date", "Data segnale"),
+    "rc.c_name": ("Name", "Nome"),
+    "rc.c_status": ("Status", "Stato"),
+    "rc.active": ("Active", "Attivo"),
+    "rc.ended": ("Ended {d}", "Finito il {d}"),
+    "rc.c_close0": ("Close at signal", "Chiusura al segnale"),
+    "rc.c_close": ("Last close", "Ultima chiusura"),
+    "rc.c_since": ("Since signal", "Dal segnale"),
+    "rc.c_best": ("Best since", "Massimo da allora"),
+    "rc.c_worst": ("Worst since", "Minimo da allora"),
+    "rc.c_cap": ("Market cap", "Capitalizzazione"),
+    "rc.c_sector": ("Sector", "Settore"),
+    "rc.cap": ("Same rules and same signal dates as the list of active stocks, on the scanner's prices. Ended = the setup "
+               "switched off that day (e.g. the divergence got old or the price made a new low). Since signal: from the close "
+               "of the signal day to the last close; best/worst: highest high and lowest low since then. Click a row to see "
+               "the chart with the pattern as it was on the signal day.",
+               "Stesse regole e stesse date del segnale dell'elenco dei titoli attivi, sui prezzi dello scanner. Finito = il "
+               "setup si è spento quel giorno (es. la divergenza è diventata vecchia o il prezzo ha fatto un nuovo minimo). "
+               "Dal segnale: dalla chiusura del giorno del segnale all'ultima chiusura; massimo/minimo: il massimo più alto e "
+               "il minimo più basso da allora. Clicca una riga per vedere il grafico con la figura com'era al giorno del segnale."),
 }
 
 

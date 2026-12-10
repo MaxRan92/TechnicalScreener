@@ -20,8 +20,8 @@ from scanner import (alerts, chart_widget, data, drawings, history, i18n, librar
                      systematic, training, ui, watchlist)
 from scanner import indicators as ind
 from scanner.i18n import fmt_date, fmt_ts, n_tickers, t
-from scanner.scan import (add_signal_dates, load_user_config, loosest_filters, public_columns, run_setup,
-                          save_user_config)
+from scanner.scan import (add_signal_dates, load_user_config, loosest_filters, needs_rs, prepare_rs, public_columns,
+                          run_setup, save_user_config)
 from scanner.storage import GitHubStore, LocalStore, user_folder
 from scanner.setups import CONDITION_LABELS, CONDITIONS, PARAM_SPECS, default_params
 
@@ -649,6 +649,57 @@ def show_results(res: pd.DataFrame, prices: dict | None, key: str, res_setup: di
                tf_default=default_tf(res_setup))
 
 
+@st.cache_data(show_spinner=False, max_entries=12)
+def recent_cached(setup_j: str, db_ver: str) -> pd.DataFrame:
+    """Segnali delle ultime 26 settimane (anche non più attivi) sui prezzi dello scanner, calcolati una volta per
+    setup e aggiornamento del database; i periodi più corti sono un filtro su questi."""
+    stp = json.loads(setup_j)
+    rs = prepare_rs(PRICES) if needs_rs(stp) else None
+    return systematic.recent_signals(PRICES, stp, UNIVERSE, weeks=26, rs=rs)
+
+
+def show_recent(setup_: dict, key: str) -> None:
+    """Vista «ultime N settimane»: tutti i segnali del periodo, attivi e finiti, con l'andamento da allora."""
+    c1, _ = st.columns([2, 5])
+    weeks = c1.segmented_control(t("rc.weeks"), [4, 8, 13, 26], default=8, key=f"rc_weeks_{key}",
+                                 format_func=lambda w: t("rc.w", n=w), help=t("rc.weeks_help")) or 8
+    with st.spinner(t("rc.loading")):
+        rec = recent_cached(json.dumps(setup_, sort_keys=True, default=str), pricedb.version())
+    if rec is not None and len(rec):
+        last = max(d.index[-1] for d in PRICES.values() if d is not None and len(d))
+        rec = rec[pd.to_datetime(rec["signal_date"]) >= last - pd.Timedelta(weeks=int(weeks))].reset_index(drop=True)
+    if rec is None or rec.empty:
+        st.info(t("rc.none", n=weeks))
+        return
+    act = int(rec["active"].sum())
+    st.caption(t("rc.summary", n=len(rec), a=act, m=f"{rec['since'].mean():+.1%}", up=f"{(rec['since'] > 0).mean():.0%}", w=weeks))
+    view = pd.DataFrame({
+        t("rc.c_date"): rec["signal_date"], "Ticker": rec["symbol"], t("rc.c_name"): rec["name"],
+        t("rc.c_status"): [t("rc.active") if a else t("rc.ended", d=e) for a, e in zip(rec["active"], rec["ended"])],
+        t("rc.c_close0"): rec["close_signal"], t("rc.c_close"): rec["close_now"], t("rc.c_since"): rec["since"],
+        t("rc.c_best"): rec["best"], t("rc.c_worst"): rec["worst"],
+        t("rc.c_cap"): [ui._big(x) if x is not None and x == x else "" for x in rec["market_cap"]],
+        t("rc.c_sector"): rec["sector"]})
+    pc = [t("rc.c_since"), t("rc.c_best"), t("rc.c_worst")]
+    styled = (view.style.format({t("rc.c_close0"): "{:,.2f}", t("rc.c_close"): "{:,.2f}", **{c: "{:+.1%}" for c in pc}})
+              .map(lambda v: "color:#22c55e" if v > 0 else ("color:#ef4444" if v < 0 else ""), subset=pc)
+              .map(lambda v: "color:#2dd4bf;font-weight:600" if v == t("rc.active") else "color:#94a3b8",
+                   subset=[t("rc.c_status")]))
+    i = clickable_table(view, styled, f"rc_{key}")
+    st.caption(t("rc.cap"))
+    row = rec.iloc[i]
+    sym = row["symbol"]
+    daily = PRICES.get(sym) if PRICES else get_one(sym)
+    if daily is None or not len(daily):
+        return
+    try:                                    # il disegno del setup (divergenza, base…) com'era al giorno del segnale
+        ov = compute_overlay(daily.iloc[:int(row["_pos"]) + 1], setup_)
+    except Exception:
+        ov = None
+    live_chart(daily, sym, row.get("name", ""), ov, f"rc_{key}", setup_name=setup_.get("name", ""),
+               tf_default=default_tf(setup_))
+
+
 # --------------------------------------------------------------------------- #
 # Scheda Scanner: 1. database prezzi  ·  2. esecuzione dei setup  ·  3. risultati
 # --------------------------------------------------------------------------- #
@@ -979,7 +1030,12 @@ with tab_scan:
     res = res_all.get(OPEN)
     if res is not None:
         st.html(ui.setup_title(OPEN, t("hdr.scan_at", ts=fmt_ts(runs_all.get(OPEN) or (scan_state or {}).get("meta", {}).get("run_at", "")))))
-        show_results(res, PRICES, f"scan_{OPEN}", setup)
+        res_view = st.segmented_control(t("rc.view"), ["active", "recent"], default="active", key="res_view",
+                                        format_func=lambda x: t(f"rc.v_{x}"), help=t("rc.view_help")) or "active"
+        if res_view == "recent" and PRICES:
+            show_recent(setup, OPEN)
+        else:
+            show_results(res, PRICES, f"scan_{OPEN}", setup)
     elif prices_meta:
         st.html(ui.setup_title(OPEN, t("lib.not_run")))
         st.info(t("lib.press_run"))

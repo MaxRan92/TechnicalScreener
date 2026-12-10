@@ -310,18 +310,22 @@ TF_TYPES = {"moving_average", "ma_cross", "performance", "rsi", "new_high_low", 
 # Segnali di un titolo
 # =========================================================================== #
 def scan_ticker(symbol: str, daily: pd.DataFrame, setup: dict, rs: pd.DataFrame | None = None,
-                rng: np.random.Generator | None = None, *, check: bool = True) -> tuple[np.ndarray, np.ndarray]:
+                rng: np.random.Generator | None = None, *, check: bool = True, meta: dict | None = None,
+                since: int | None = None, force_check: bool = False, state: bool = False):
     """Posizioni (nelle sedute giornaliere) dei segnali e di alcuni ingressi a caso. check=False: solo il
-    prefiltro (usato nei test)."""
+    prefiltro (usato nei test). meta: dati del titolo per i filtri (capitalizzazione, come lo scanner);
+    since: valuta solo dalla seduta `since` in poi (più una prima, per sapere se il setup era già acceso);
+    force_check: conferma sempre con la valutazione completa; state=True restituisce anche griglia ed esiti."""
     freq = eval_freq(setup)
     n = len(daily)
+    empty = (np.array([], int), np.array([], int)) + ((np.array([], int), np.array([], bool)) if state else ())
     if n < 30:
-        return np.array([], int), np.array([], int)
+        return empty
     if freq == "W":
         from .training import week_ends
         ends, weekly = week_ends(daily)
         if len(ends) != len(weekly):
-            return np.array([], int), np.array([], int)
+            return empty
         grid = ends
     else:
         weekly, grid = None, np.arange(n)
@@ -343,6 +347,11 @@ def scan_ticker(symbol: str, daily: pd.DataFrame, setup: dict, rs: pd.DataFrame 
             continue
         cand &= mg
         exact = exact and ex
+    if since is not None:                       # solo la finestra recente (più il punto prima)
+        g0 = max(0, int(np.searchsorted(grid, since)) - 1)
+        cand[:g0] = False
+    if force_check:
+        exact = False
     ok = cand.copy()
     if check and not exact and cand.any():
         if needs_rs(setup):
@@ -352,17 +361,74 @@ def scan_ticker(symbol: str, daily: pd.DataFrame, setup: dict, rs: pd.DataFrame 
                 pos = int(grid[g])
                 try:
                     wk = weekly.iloc[:g + 1] if weekly is not None else None
-                    ok[g] = evaluate(symbol, daily.iloc[:pos + 1], setup, None, weekly=wk) is not None
+                    ok[g] = evaluate(symbol, daily.iloc[:pos + 1], setup, meta, weekly=wk) is not None
                 except Exception:
                     ok[g] = False
     prev = np.r_[False, ok[:-1]]
     sig = grid[ok & ~prev]
+    if since is not None:
+        sig = sig[sig >= since]
     ctrl = np.array([], int)
     if rng is not None:
         pool = grid[filt]
         if len(pool):
             ctrl = np.sort(rng.choice(pool, size=min(CTRL_PER_TICKER, len(pool)), replace=False))
+    if state:
+        return sig.astype(int), ctrl.astype(int), np.asarray(grid, int), ok
     return sig.astype(int), ctrl.astype(int)
+
+
+def recent_signals(prices: dict[str, pd.DataFrame], setup: dict, universe: pd.DataFrame | None = None,
+                   weeks: int = 8, rs: pd.DataFrame | None = None) -> pd.DataFrame:
+    """Tutti i segnali delle ultime `weeks` settimane sui prezzi dello scanner, anche quelli non più accesi.
+    Stessa convenzione dello scanner: la data del segnale è il primo giorno in cui il setup si è acceso (per i
+    setup settimanali con la settimana in corso). Per ogni segnale: stato (ancora attivo o finito, e quando),
+    variazione dalla chiusura del segnale a oggi, massimo e minimo da allora."""
+    meta_by = universe.set_index("symbol").to_dict("index") if universe is not None and len(universe) else {}
+    if needs_rs(setup):
+        _setups.RS_RANKS = rs
+    freq = eval_freq(setup)
+    rows = []
+    for sym, df in prices.items():
+        if df is None or len(df) < 60 or sym in BENCH:
+            continue
+        start = df.index[-1] - pd.Timedelta(weeks=int(weeks))
+        since = int(np.searchsorted(df.index.values, np.datetime64(start)))
+        meta = meta_by.get(sym)
+        try:
+            sig, _, grid, ok = scan_ticker(sym, df, setup, rs, None, meta=meta, since=since, force_check=True, state=True)
+        except Exception:
+            continue
+        for p in sig:
+            g = int(np.searchsorted(grid, p))
+            first = int(p)
+            if freq == "W":                     # come lo scanner: primo giorno acceso nella settimana in corso
+                q = int(grid[g - 1]) if g > 0 else max(0, p - 5)
+                with ind.reuse_base_choice():
+                    for d_ in range(p - 1, q, -1):
+                        try:
+                            if evaluate(sym, df.iloc[:d_ + 1], setup, meta) is None:
+                                break
+                        except Exception:
+                            break
+                        first = d_
+            off = np.flatnonzero(~ok[g + 1:])
+            end = None if not len(off) else int(grid[g + 1 + off[0]])
+            c0 = float(df["Close"].iloc[first])
+            after = df.iloc[first + 1:]
+            rows.append({
+                "signal_date": str(df.index[first].date()), "symbol": sym, "name": (meta or {}).get("name", ""),
+                "active": end is None, "ended": str(df.index[end].date()) if end is not None else "",
+                "close_signal": c0, "close_now": float(df["Close"].iloc[-1]),
+                "since": float(df["Close"].iloc[-1] / c0 - 1),
+                "best": float(after["High"].max() / c0 - 1) if len(after) else 0.0,
+                "worst": float(after["Low"].min() / c0 - 1) if len(after) else 0.0,
+                "market_cap": (meta or {}).get("market_cap"), "sector": (meta or {}).get("sector", ""),
+                "_pos": first})
+    out = pd.DataFrame(rows)
+    if len(out):
+        out = out.sort_values(["signal_date", "symbol"], ascending=[False, True]).reset_index(drop=True)
+    return out
 
 
 def extract(daily: pd.DataFrame, positions: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
